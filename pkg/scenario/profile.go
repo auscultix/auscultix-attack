@@ -8,6 +8,86 @@ import (
 	"auscultix-attack/pkg/model"
 )
 
+// ProtocolProfile is a declarative plugin describing protocol-specific probe and fuzzing behavior.
+type ProtocolProfile struct {
+	Name          string
+	MatchKeywords []string
+	FuzzSurface   string
+	Mutators      []string
+	Seeds         []string
+	ProbeSnippet  string
+}
+
+var protocolProfiles []ProtocolProfile
+
+// RegisterProtocolProfile registers a new protocol specialization profile.
+func RegisterProtocolProfile(p ProtocolProfile) {
+	if p.Name == "" {
+		return
+	}
+	for i, existing := range protocolProfiles {
+		if existing.Name == p.Name {
+			protocolProfiles[i] = p
+			return
+		}
+	}
+	protocolProfiles = append(protocolProfiles, p)
+}
+
+func init() {
+	RegisterProtocolProfile(ProtocolProfile{
+		Name: "dicom", MatchKeywords: []string{"dicom"}, FuzzSurface: "dicom-pdu",
+		Mutators:     []string{"pdu-length-mismatch", "ae-title-overflow", "vr-length-mutate"},
+		Seeds:        []string{"DICM", `\x01\x00\x00\x00\x00\x40`},
+		ProbeSnippet: "# DICOM Association / PDU length boundary probe (A-ASSOCIATE-RQ)\n",
+	})
+	RegisterProtocolProfile(ProtocolProfile{
+		Name: "hl7", MatchKeywords: []string{"hl7"}, FuzzSurface: "hl7-mllp",
+		Mutators:     []string{"mllp-delimiter-strip", "segment-field-overflow", "encoding-chars-mutate"},
+		Seeds:        []string{`\x0bMSH|^~\\&|APP|FAC|||20261210||ADT^A01|1|P|2.5\x1c\x0d`},
+		ProbeSnippet: "# HL7 MLLP framing probe (0x0B + MSH|^~\\&|... + 0x1C 0x0D)\n",
+	})
+	RegisterProtocolProfile(ProtocolProfile{
+		Name: "mqtt", MatchKeywords: []string{"mqtt"}, FuzzSurface: "mqtt-packet",
+		Mutators:     []string{"topic-wildcard-inject", "qos-flag-mutate", "remaining-length-varint"},
+		Seeds:        []string{"test/topic", "a/+/b", "a/#"},
+		ProbeSnippet: "mosquitto_pub -h 127.0.0.1 -t \"test/+/probe\" -m \"<BOUNDARY_PROBE>\"\n",
+	})
+	RegisterProtocolProfile(ProtocolProfile{
+		Name: "modbus", MatchKeywords: []string{"modbus"}, FuzzSurface: "modbus-pdu",
+		Mutators:     []string{"function-code-sweep", "register-count-boundary", "unit-id-mutate"},
+		Seeds:        []string{`\x00\x01\x00\x00\x00\x06\x01\x03\x00\x00\x00\x01`},
+		ProbeSnippet: "# Modbus TCP boundary probe: Function Code 0x03/0x10 register boundary check\n",
+	})
+	RegisterProtocolProfile(ProtocolProfile{
+		Name: "grpc", MatchKeywords: []string{"grpc"}, FuzzSurface: "grpc-protobuf",
+		Mutators: []string{"varint-overflow", "wire-type-mismatch", "nested-message-depth"},
+		Seeds:    []string{`\x08\x96\x01`, `\x12\x04test`},
+	})
+	RegisterProtocolProfile(ProtocolProfile{
+		Name: "websocket", MatchKeywords: []string{"websocket"}, FuzzSurface: "websocket-frame",
+		Mutators: []string{"opcode-reserved-mutate", "mask-bit-flip", "fragmented-payload"},
+		Seeds:    []string{`\x81\x84\x00\x00\x00\x00test`},
+	})
+	RegisterProtocolProfile(ProtocolProfile{
+		Name: "ble", MatchKeywords: []string{"ble", "bluetooth"}, FuzzSurface: "ble-gatt",
+		Mutators: []string{"characteristic-length-overflow", "invalid-att-opcode"},
+	})
+	RegisterProtocolProfile(ProtocolProfile{
+		Name: "serial", MatchKeywords: []string{"serial", "uart"}, FuzzSurface: "binary-frame",
+		Mutators: []string{"length-boundary-sweep", "bit-flip"},
+	})
+}
+
+func lookupProtocolProfile(name string) (ProtocolProfile, bool) {
+	for _, p := range protocolProfiles {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return ProtocolProfile{}, false
+}
+
 func inferSASTEnvironment(f model.SASTFinding, ifaces []model.InterfaceItem) *model.EnvironmentContext {
 	lang := strings.ToLower(strings.TrimSpace(f.Language))
 	env := &model.EnvironmentContext{
@@ -121,24 +201,18 @@ func enrichEnvFromInterfaces(env *model.EnvironmentContext, ifaces []model.Inter
 	}
 
 	pt := protoText.String()
-	switch {
-	case strings.Contains(pt, "dicom"):
-		env.Protocol = "dicom"
-	case strings.Contains(pt, "hl7"):
-		env.Protocol = "hl7"
-	case strings.Contains(pt, "mqtt"):
-		env.Protocol = "mqtt"
-	case strings.Contains(pt, "modbus"):
-		env.Protocol = "modbus"
-	case strings.Contains(pt, "grpc"):
-		env.Protocol = "grpc"
-	case strings.Contains(pt, "websocket"):
-		env.Protocol = "websocket"
-	case strings.Contains(pt, "ble") || strings.Contains(pt, "bluetooth"):
-		env.Protocol = "ble"
-	case strings.Contains(pt, "serial") || strings.Contains(pt, "uart"):
-		env.Protocol = "serial"
-	case strings.Contains(pt, "http"):
+	for _, prof := range protocolProfiles {
+		for _, kw := range prof.MatchKeywords {
+			if strings.Contains(pt, kw) {
+				env.Protocol = prof.Name
+				break
+			}
+		}
+		if env.Protocol != "" {
+			break
+		}
+	}
+	if env.Protocol == "" && strings.Contains(pt, "http") {
 		if env.TLSEnabled != nil && *env.TLSEnabled {
 			env.Protocol = "https"
 		} else {
@@ -199,19 +273,8 @@ func envTailoredProbeTemplate(entryLabel string, entry kb.KnowledgeEntry, ifaces
 		return b.String()
 	}
 
-	// Protocol-specific templates
-	switch env.Protocol {
-	case "mqtt":
-		b.WriteString("mosquitto_pub -h 127.0.0.1 -t \"test/+/probe\" -m \"<BOUNDARY_PROBE>\"\n")
-		return b.String()
-	case "modbus":
-		b.WriteString("# Modbus TCP boundary probe: Function Code 0x03/0x10 register boundary check\n")
-		return b.String()
-	case "dicom":
-		b.WriteString("# DICOM Association / PDU length boundary probe (A-ASSOCIATE-RQ)\n")
-		return b.String()
-	case "hl7":
-		b.WriteString("# HL7 MLLP framing probe (0x0B + MSH|^~\\&|... + 0x1C 0x0D)\n")
+	if prof, ok := lookupProtocolProfile(env.Protocol); ok && prof.ProbeSnippet != "" {
+		b.WriteString(prof.ProbeSnippet)
 		return b.String()
 	}
 
@@ -241,31 +304,12 @@ func envTailoredFuzz(entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env 
 	seeds = append([]string(nil), entry.FuzzSeeds...)
 	oracles = append([]string(nil), entry.FuzzOracles...)
 
-	switch env.Protocol {
-	case "mqtt":
-		surface = "mqtt-packet"
-		mutators = append(mutators, "topic-wildcard-inject", "qos-flag-mutate", "remaining-length-varint")
-		seeds = append(seeds, "test/topic", "a/+/b", "a/#")
-	case "modbus":
-		surface = "modbus-pdu"
-		mutators = append(mutators, "function-code-sweep", "register-count-boundary", "unit-id-mutate")
-		seeds = append(seeds, "\\x00\\x01\\x00\\x00\\x00\\x06\\x01\\x03\\x00\\x00\\x00\\x01")
-	case "dicom":
-		surface = "dicom-pdu"
-		mutators = append(mutators, "pdu-length-mismatch", "ae-title-overflow", "vr-length-mutate")
-		seeds = append(seeds, "DICM", "\\x01\\x00\\x00\\x00\\x00\\x40")
-	case "hl7":
-		surface = "hl7-mllp"
-		mutators = append(mutators, "mllp-delimiter-strip", "segment-field-overflow", "encoding-chars-mutate")
-		seeds = append(seeds, "\\x0bMSH|^~\\\\&|APP|FAC|||20261210||ADT^A01|1|P|2.5\\x1c\\x0d")
-	case "grpc":
-		surface = "grpc-protobuf"
-		mutators = append(mutators, "varint-overflow", "wire-type-mismatch", "nested-message-depth")
-		seeds = append(seeds, "\\x08\\x96\\x01", "\\x12\\x04test")
-	case "websocket":
-		surface = "websocket-frame"
-		mutators = append(mutators, "opcode-reserved-mutate", "mask-bit-flip", "fragmented-payload")
-		seeds = append(seeds, "\\x81\\x84\\x00\\x00\\x00\\x00test")
+	if prof, ok := lookupProtocolProfile(env.Protocol); ok {
+		if prof.FuzzSurface != "" {
+			surface = prof.FuzzSurface
+		}
+		mutators = append(mutators, prof.Mutators...)
+		seeds = append(seeds, prof.Seeds...)
 	}
 
 	if env.Runtime == "native" {
