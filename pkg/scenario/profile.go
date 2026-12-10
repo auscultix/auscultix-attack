@@ -203,7 +203,7 @@ func enrichEnvFromInterfaces(env *model.EnvironmentContext, ifaces []model.Inter
 	pt := protoText.String()
 	for _, prof := range protocolProfiles {
 		for _, kw := range prof.MatchKeywords {
-			if strings.Contains(pt, kw) {
+			if containsWordToken(pt, kw) {
 				env.Protocol = prof.Name
 				break
 			}

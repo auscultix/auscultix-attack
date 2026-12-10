@@ -120,7 +120,19 @@ func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) (
 		if hasRoutes && taintFromReq && isServer {
 			dataflowMatches = append(dataflowMatches, it)
 		} else if hasFrame && (f.Language == "c" || f.Language == "cpp") {
+			// B-67: C/C++ frame interface is only `dataflow` if taintPath source comes from that interface's file; otherwise `guess`.
+			srcInIfaceFile := false
 			if len(f.TaintPath) > 0 {
+				srcCode := strings.ToLower(f.TaintPath[0].Code)
+				for _, p := range ifacePaths(it) {
+					base := strings.ToLower(filepath.Base(filepath.ToSlash(p)))
+					if base != "" && strings.Contains(srcCode, base) {
+						srcInIfaceFile = true
+						break
+					}
+				}
+			}
+			if srcInIfaceFile {
 				dataflowMatches = append(dataflowMatches, it)
 			} else {
 				guessMatches = append(guessMatches, it)

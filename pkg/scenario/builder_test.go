@@ -375,3 +375,46 @@ func TestBatch3_B58ToB60(t *testing.T) {
 		}
 	}
 }
+
+func TestBatch4_B67(t *testing.T) {
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bundle := InputBundle{
+		SAST: &model.SASTReport{
+			Findings: []model.SASTFinding{
+				{
+					ID: "c-fgets", RuleID: "cpp-strcpy", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "c", File: "other.c", Line: 20, CWE: "CWE-120",
+					TaintPath: []model.TaintStep{{Line: 18, Code: "fgets(buf, sizeof(buf), stdin);", Kind: "source"}},
+				},
+				{
+					ID: "var-table", RuleID: "js-sqli-taint", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "javascript", File: "db.js", Line: 10, CWE: "CWE-89",
+				},
+			},
+		},
+		Iface: &model.IfaceReport{
+			Interfaces: []model.InterfaceItem{
+				{UID: "IF-SER", Kind: "serial", Name: "UART", File: "uart.c", Spec: &model.InterfaceSpec{Frame: &model.FrameSpec{Sync: model.FlexTextList{"0xAA"}}}},
+				{UID: "IF-DB", Kind: "database", Name: "variable table", File: "db.js"},
+			},
+		},
+	}
+
+	scenarios, _ := Build(bundle, knowledge)
+	for _, sc := range scenarios {
+		if sc.File == "other.c" {
+			if sc.LinkBasis != "guess" {
+				t.Errorf("B-67 failed: other.c fgets should be linkBasis=guess, got %s", sc.LinkBasis)
+			}
+		}
+		if sc.File == "db.js" {
+			if sc.Environment != nil && sc.Environment.Protocol == "ble" {
+				t.Errorf("B-67 failed: 'variable table' must not match protocol 'ble'")
+			}
+		}
+	}
+}
