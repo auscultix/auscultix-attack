@@ -16,6 +16,14 @@ import (
 
 const version = "0.1.0"
 
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringSliceFlag) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "version" {
 		fmt.Printf("auscultix-attack %s (contract 1)\n", version)
@@ -27,7 +35,8 @@ func main() {
 		sbomPath  string
 		ifacePath string
 		packDir   string
-		outSpec       string
+		rulesDirs stringSliceFlag
+		outSpec   string
 		gate          bool
 		showVer       bool
 		includeDrafts bool
@@ -38,6 +47,7 @@ func main() {
 	fs.StringVar(&sbomPath, "sbom", "", "path to auscultix-sbom match/scan JSON report")
 	fs.StringVar(&ifacePath, "iface", "", "path to auscultix-iface JSON report")
 	fs.StringVar(&packDir, "pack", "", "directory containing CAPEC/ATT&CK knowledge pack")
+	fs.Var(&rulesDirs, "rules", "custom JSON attack rules/profiles file or directory (repeatable)")
 	fs.StringVar(&outSpec, "o", "json", "output format: json, table, markdown (optional =filepath)")
 	fs.BoolVar(&gate, "quality-gate", false, "exit 1 if reachable CRITICAL scenario exists")
 	fs.BoolVar(&showVer, "version", false, "print version and exit")
@@ -61,6 +71,14 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(2)
+	}
+	if len(rulesDirs) > 0 {
+		customProfiles, err := knowledge.LoadCustomRules(rulesDirs)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: loading -rules: %v\n", err)
+			os.Exit(2)
+		}
+		scenario.RegisterProtocolProfileRules(customProfiles)
 	}
 
 	var bundle scenario.InputBundle

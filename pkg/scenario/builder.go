@@ -465,6 +465,7 @@ func buildPenetrationSpec(entryLabel string, entry kb.KnowledgeEntry, ifaces []m
 		ProbeVectors:    entry.ProbeVectors,
 		ExpectedOracles: entry.ExpectedOracles,
 		ProbeTemplate:   template,
+		Tools:           buildToolPlaybooks(entry, ifaces, env),
 	}
 }
 

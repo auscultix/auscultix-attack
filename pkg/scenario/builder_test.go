@@ -458,3 +458,95 @@ func TestBuild_IfaceFlowsDataflow(t *testing.T) {
 			scenarios[0].InterfaceUIDs, scenarios[0].LinkBasis)
 	}
 }
+
+func TestBuild_CustomRulesAndMultiMethodToolPlaybooks(t *testing.T) {
+	dir := t.TempDir()
+	ruleJSON := `{
+  "format": "auscultix-attack/1",
+  "rules": [
+    {
+      "cwe": "CWE-999",
+      "ruleIds": ["custom-org-port-exposure"],
+      "name": "Custom Service Port Exposure",
+      "category": "penetration",
+      "capec": [{"id": "CAPEC-300", "name": "Port Scanning"}],
+      "attack": [{"techniqueId": "T1046", "techniqueName": "Network Service Discovery", "tactic": "Discovery"}],
+      "probeVectors": ["Open TCP/UDP port enumeration"],
+      "expectedOracles": ["Only intended ports reachable"],
+      "tools": [
+        {
+          "tool": "custom-scanner",
+          "license": "MIT",
+          "purpose": "Custom verification",
+          "methods": [
+            {"method": "Method A", "command": "custom-scan --fast <TARGET>"},
+            {"method": "Method B", "command": "custom-scan --deep <TARGET>"}
+          ]
+        }
+      ]
+    }
+  ],
+  "profiles": [
+    {
+      "name": "coap",
+      "matchKeywords": ["coap"],
+      "fuzzSurface": "coap-datagram",
+      "mutators": ["option-length-overflow"]
+    }
+  ]
+}`
+	rulePath := filepath.Join(dir, "custom.json")
+	if err := os.WriteFile(rulePath, []byte(ruleJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profs, err := knowledge.LoadCustomRules([]string{dir})
+	if err != nil {
+		t.Fatalf("LoadCustomRules failed: %v", err)
+	}
+	RegisterProtocolProfileRules(profs)
+
+	bundle := InputBundle{
+		SAST: &model.SASTReport{
+			Findings: []model.SASTFinding{
+				{
+					ID: "f1", RuleID: "custom-org-port-exposure", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "go", File: "srv/main.go", Line: 12, CWE: "CWE-20",
+				},
+			},
+		},
+		Iface: &model.IfaceReport{
+			Interfaces: []model.InterfaceItem{
+				{UID: "IF-NET-1", Kind: "http-server", Name: "coap gateway", Protocol: "coap", File: "srv/main.go"},
+			},
+		},
+	}
+
+	scenarios, _ := Build(bundle, knowledge)
+	if len(scenarios) != 1 {
+		t.Fatalf("expected 1 scenario, got %d", len(scenarios))
+	}
+	sc := scenarios[0]
+	if sc.CAPEC[0].ID != "CAPEC-300" {
+		t.Errorf("expected custom ruleId override CAPEC-300, got %+v", sc.CAPEC)
+	}
+	if sc.Penetration == nil || len(sc.Penetration.Tools) < 3 {
+		t.Fatalf("expected multiple open-source tool playbooks, got %+v", sc.Penetration)
+	}
+	var hasCustom, hasNmapMulti bool
+	for _, tp := range sc.Penetration.Tools {
+		if tp.Tool == "custom-scanner" && len(tp.Methods) == 2 {
+			hasCustom = true
+		}
+		if tp.Tool == "nmap" && len(tp.Methods) >= 3 {
+			hasNmapMulti = true
+		}
+	}
+	if !hasCustom || !hasNmapMulti {
+		t.Errorf("expected custom-scanner(2 methods) and nmap(>=3 methods), got %+v", sc.Penetration.Tools)
+	}
+}

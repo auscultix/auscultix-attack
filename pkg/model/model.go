@@ -286,12 +286,26 @@ type FuzzSpec struct {
 	HarnessDraft  string   `json:"harnessDraft,omitempty"`
 }
 
+type ToolCommand struct {
+	Method  string `json:"method"`
+	Command string `json:"command"`
+	Notes   string `json:"notes,omitempty"`
+}
+
+type ToolPlaybook struct {
+	Tool    string        `json:"tool"`
+	License string        `json:"license,omitempty"`
+	Purpose string        `json:"purpose"`
+	Methods []ToolCommand `json:"methods"`
+}
+
 type PenetrationSpec struct {
-	EntryPoint      string   `json:"entryPoint,omitempty"`
-	Preconditions   []string `json:"preconditions,omitempty"`
-	ProbeVectors    []string `json:"probeVectors"`
-	ExpectedOracles []string `json:"expectedOracles"`
-	ProbeTemplate   string   `json:"probeTemplate,omitempty"`
+	EntryPoint      string         `json:"entryPoint,omitempty"`
+	Preconditions   []string       `json:"preconditions,omitempty"`
+	ProbeVectors    []string       `json:"probeVectors"`
+	ExpectedOracles []string       `json:"expectedOracles"`
+	ProbeTemplate   string         `json:"probeTemplate,omitempty"`
+	Tools           []ToolPlaybook `json:"tools,omitempty"`
 }
 
 type EnvironmentContext struct {

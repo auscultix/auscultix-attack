@@ -13,17 +13,35 @@ import (
 )
 
 type KnowledgeEntry struct {
-	CWE             string            `json:"cwe"`
-	Name            string            `json:"name"`
-	Category        string            `json:"category"` // penetration | fuzz | combined
-	CAPEC           []model.CAPECRef  `json:"capec"`
-	ATTACK          []model.ATTACKRef `json:"attack"`
-	ProbeVectors    []string          `json:"probeVectors"`
-	ExpectedOracles []string          `json:"expectedOracles"`
-	FuzzSurface     string            `json:"fuzzSurface,omitempty"`
-	FuzzMutators    []string          `json:"fuzzMutators,omitempty"`
-	FuzzSeeds       []string          `json:"fuzzSeeds,omitempty"`
-	FuzzOracles     []string          `json:"fuzzOracles,omitempty"`
+	CWE             string               `json:"cwe"`
+	RuleIDs         []string             `json:"ruleIds,omitempty"`
+	Name            string               `json:"name"`
+	Category        string               `json:"category"` // penetration | fuzz | combined
+	CAPEC           []model.CAPECRef     `json:"capec"`
+	ATTACK          []model.ATTACKRef    `json:"attack"`
+	ProbeVectors    []string             `json:"probeVectors"`
+	ExpectedOracles []string             `json:"expectedOracles"`
+	Tools           []model.ToolPlaybook `json:"tools,omitempty"`
+	FuzzSurface     string               `json:"fuzzSurface,omitempty"`
+	FuzzMutators    []string             `json:"fuzzMutators,omitempty"`
+	FuzzSeeds       []string             `json:"fuzzSeeds,omitempty"`
+	FuzzOracles     []string             `json:"fuzzOracles,omitempty"`
+}
+
+type ProtocolProfileRule struct {
+	Name          string               `json:"name"`
+	MatchKeywords []string             `json:"matchKeywords"`
+	FuzzSurface   string               `json:"fuzzSurface"`
+	Mutators      []string             `json:"mutators,omitempty"`
+	Seeds         []string             `json:"seeds,omitempty"`
+	ProbeSnippet  string               `json:"probeSnippet,omitempty"`
+	Tools         []model.ToolPlaybook `json:"tools,omitempty"`
+}
+
+type CustomRulesBundle struct {
+	Format   string                `json:"format"`
+	Rules    []KnowledgeEntry      `json:"rules,omitempty"`
+	Profiles []ProtocolProfileRule `json:"profiles,omitempty"`
 }
 
 type PackManifest struct {
@@ -34,13 +52,15 @@ type PackManifest struct {
 }
 
 type KnowledgeBase struct {
-	Entries     map[string]KnowledgeEntry
-	PackVersion string
+	Entries       map[string]KnowledgeEntry
+	RuleOverrides map[string]KnowledgeEntry
+	PackVersion   string
 }
 
 func Load(packDir string) (*KnowledgeBase, error) {
 	kb := &KnowledgeBase{
-		Entries: builtinEntries(),
+		Entries:       builtinEntries(),
+		RuleOverrides: map[string]KnowledgeEntry{},
 	}
 	if packDir == "" {
 		return kb, nil
@@ -68,13 +88,8 @@ func Load(packDir string) (*KnowledgeBase, error) {
 			return nil, fmt.Errorf("pack file sha256 mismatch: %s", rel)
 		}
 		if strings.HasSuffix(strings.ToLower(rel), ".json") {
-			var extra []KnowledgeEntry
-			if err := json.Unmarshal(data, &extra); err == nil {
-				for _, e := range extra {
-					if e.CWE != "" {
-						kb.Entries[NormalizeCWE(e.CWE)] = e
-					}
-				}
+			if _, err := kb.applyJSONRules(data); err != nil {
+				return nil, fmt.Errorf("pack rules parse failed (%s): %w", rel, err)
 			}
 		}
 	}
@@ -82,8 +97,98 @@ func Load(packDir string) (*KnowledgeBase, error) {
 	return kb, nil
 }
 
+func (kb *KnowledgeBase) applyJSONRules(data []byte) ([]ProtocolProfileRule, error) {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" {
+		return nil, nil
+	}
+	var profiles []ProtocolProfileRule
+	var entries []KnowledgeEntry
+	if strings.HasPrefix(trimmed, "{") {
+		var bundle CustomRulesBundle
+		if err := json.Unmarshal(data, &bundle); err != nil {
+			return nil, err
+		}
+		if bundle.Format != "" && bundle.Format != "auscultix-attack/1" {
+			return nil, fmt.Errorf("unsupported attack rules format %q (expected auscultix-attack/1)", bundle.Format)
+		}
+		entries = bundle.Rules
+		profiles = bundle.Profiles
+	} else {
+		if err := json.Unmarshal(data, &entries); err != nil {
+			return nil, err
+		}
+	}
+	for _, e := range entries {
+		if e.CWE != "" {
+			kb.Entries[NormalizeCWE(e.CWE)] = e
+		}
+		for _, rid := range e.RuleIDs {
+			key := strings.ToLower(strings.TrimSpace(rid))
+			if key != "" {
+				kb.RuleOverrides[key] = e
+			}
+		}
+	}
+	return profiles, nil
+}
+
+// LoadCustomRules loads one or more custom JSON rule files or directories into kb and returns any custom protocol profiles.
+func (kb *KnowledgeBase) LoadCustomRules(paths []string) ([]ProtocolProfileRule, error) {
+	var allProfiles []ProtocolProfileRule
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			return nil, fmt.Errorf("custom rules path %s: %w", p, err)
+		}
+		if !info.IsDir() {
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return nil, fmt.Errorf("read custom rules %s: %w", p, err)
+			}
+			profs, err := kb.applyJSONRules(data)
+			if err != nil {
+				return nil, fmt.Errorf("parse custom rules %s: %w", p, err)
+			}
+			allProfiles = append(allProfiles, profs...)
+			continue
+		}
+		err = filepath.WalkDir(p, func(fp string, d os.DirEntry, werr error) error {
+			if werr != nil {
+				return werr
+			}
+			if d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".json") {
+				return nil
+			}
+			data, rerr := os.ReadFile(fp)
+			if rerr != nil {
+				return rerr
+			}
+			profs, perr := kb.applyJSONRules(data)
+			if perr != nil {
+				return fmt.Errorf("%s: %w", fp, perr)
+			}
+			allProfiles = append(allProfiles, profs...)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return allProfiles, nil
+}
+
 // LookupAny picks the first CWE present directly in the KB; if none match, falls back via Lookup.
 func (kb *KnowledgeBase) LookupAny(cwes []string, ruleID, vulnID string) (KnowledgeEntry, string) {
+	if rid := strings.ToLower(strings.TrimSpace(ruleID)); rid != "" {
+		if e, ok := kb.RuleOverrides[rid]; ok {
+			return e, NormalizeCWE(e.CWE)
+		}
+	}
 	for _, raw := range cwes {
 		norm := NormalizeCWE(raw)
 		if norm != "" {
@@ -100,6 +205,11 @@ func (kb *KnowledgeBase) LookupAny(cwes []string, ruleID, vulnID string) (Knowle
 }
 
 func (kb *KnowledgeBase) Lookup(cwe, ruleID, vulnID string) KnowledgeEntry {
+	if rid := strings.ToLower(strings.TrimSpace(ruleID)); rid != "" {
+		if e, ok := kb.RuleOverrides[rid]; ok {
+			return e
+		}
+	}
 	norm := NormalizeCWE(cwe)
 	if norm != "" {
 		if e, ok := kb.Entries[norm]; ok {
