@@ -82,6 +82,23 @@ func Load(packDir string) (*KnowledgeBase, error) {
 	return kb, nil
 }
 
+// LookupAny picks the first CWE present directly in the KB; if none match, falls back via Lookup.
+func (kb *KnowledgeBase) LookupAny(cwes []string, ruleID, vulnID string) (KnowledgeEntry, string) {
+	for _, raw := range cwes {
+		norm := NormalizeCWE(raw)
+		if norm != "" {
+			if e, ok := kb.Entries[norm]; ok {
+				return e, norm
+			}
+		}
+	}
+	first := ""
+	if len(cwes) > 0 {
+		first = NormalizeCWE(cwes[0])
+	}
+	return kb.Lookup(first, ruleID, vulnID), first
+}
+
 func (kb *KnowledgeBase) Lookup(cwe, ruleID, vulnID string) KnowledgeEntry {
 	norm := NormalizeCWE(cwe)
 	if norm != "" {

@@ -46,9 +46,9 @@ func Build(bundle InputBundle, knowledge *kb.KnowledgeBase, opts ...BuildOptions
 
 	if bundle.SBOM != nil {
 		for _, m := range bundle.SBOM.Matches {
-			entry := knowledge.Lookup(m.CWE.First(), "", m.VulnID)
+			entry, pickedCWE := knowledge.LookupAny(m.CWE, "", m.VulnID)
 			matchedIfaces, linkBasis := matchInterfacesForSCA(m, ifaces)
-			sc := buildSCAScenario(m, entry, matchedIfaces, linkBasis, opt)
+			sc := buildSCAScenario(m, pickedCWE, entry, matchedIfaces, linkBasis, opt)
 			scenarios = append(scenarios, sc)
 		}
 	}
@@ -98,7 +98,7 @@ func ifacePaths(it model.InterfaceItem) []string {
 }
 
 func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) ([]model.InterfaceItem, string) {
-	var sameFileMatches, dataflowMatches []model.InterfaceItem
+	var sameFileMatches, dataflowMatches, guessMatches []model.InterfaceItem
 	fSlash := filepath.ToSlash(strings.ToLower(f.File))
 	for _, it := range ifaces {
 		matchedFile := false
@@ -117,8 +117,14 @@ func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) (
 		hasRoutes := it.Spec != nil && it.Spec.HTTP != nil && len(it.Spec.HTTP.Routes) > 0
 		hasFrame := it.Spec != nil && it.Spec.Frame != nil
 		taintFromReq := len(f.TaintPath) > 0 && (strings.Contains(f.TaintPath[0].Code, "req.") || strings.Contains(f.TaintPath[0].Code, "request.") || strings.Contains(f.TaintPath[0].Code, "getParameter"))
-		if (hasRoutes && taintFromReq && isServer) || (hasFrame && (f.Language == "c" || f.Language == "cpp")) {
+		if hasRoutes && taintFromReq && isServer {
 			dataflowMatches = append(dataflowMatches, it)
+		} else if hasFrame && (f.Language == "c" || f.Language == "cpp") {
+			if len(f.TaintPath) > 0 {
+				dataflowMatches = append(dataflowMatches, it)
+			} else {
+				guessMatches = append(guessMatches, it)
+			}
 		}
 	}
 	if len(sameFileMatches) > 0 {
@@ -127,7 +133,35 @@ func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) (
 	if len(dataflowMatches) > 0 {
 		return dataflowMatches, "dataflow"
 	}
+	if len(guessMatches) > 0 {
+		return guessMatches, "guess"
+	}
 	return nil, "none"
+}
+
+func containsWordToken(haystack, needle string) bool {
+	if needle == "" {
+		return false
+	}
+	idx := 0
+	for {
+		pos := strings.Index(haystack[idx:], needle)
+		if pos < 0 {
+			return false
+		}
+		start := idx + pos
+		end := start + len(needle)
+		leftOK := start == 0 || !isIdentByte(haystack[start-1])
+		rightOK := end == len(haystack) || !isIdentByte(haystack[end])
+		if leftOK && rightOK {
+			return true
+		}
+		idx = start + 1
+	}
+}
+
+func isIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
 func matchInterfacesForSCA(m model.VulnMatch, ifaces []model.InterfaceItem) ([]model.InterfaceItem, string) {
@@ -138,7 +172,7 @@ func matchInterfacesForSCA(m model.VulnMatch, ifaces []model.InterfaceItem) ([]m
 	}
 	for _, it := range ifaces {
 		nameLow := strings.ToLower(it.Name + " " + it.Protocol + " " + strings.Join(it.Subtypes, " "))
-		if strings.Contains(nameLow, pkgLow) {
+		if containsWordToken(nameLow, pkgLow) {
 			out = append(out, it)
 		}
 	}
@@ -151,7 +185,7 @@ func matchInterfacesForSCA(m model.VulnMatch, ifaces []model.InterfaceItem) ([]m
 func resolveCWEFields(origCWE, kbCWE string) (cwe, mappedFrom string) {
 	norm := kb.NormalizeCWE(origCWE)
 	if norm == "" {
-		return kbCWE, ""
+		return "", kbCWE
 	}
 	if norm != kbCWE {
 		return norm, kbCWE
@@ -161,7 +195,7 @@ func resolveCWEFields(origCWE, kbCWE string) (cwe, mappedFrom string) {
 
 func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
 	env := inferSASTEnvironment(f, ifaces)
-	reachable := len(ifaces) > 0 || len(f.TaintPath) > 0
+	reachable := (len(ifaces) > 0 && linkBasis != "guess") || len(f.TaintPath) > 0
 	score := baseSeverityScore(f.Severity)
 	if reachable {
 		score += 1.5
@@ -183,12 +217,13 @@ func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []mo
 	}
 
 	cweOut, mappedFrom := resolveCWEFields(f.CWE, entry.CWE)
+	titleCWE := firstNonEmpty(cweOut, mappedFrom)
 	steps := buildSteps(entryLabel, fmt.Sprintf("%s:%d (%s)", f.File, f.Line, f.Function), entry, f.TaintPath, env)
 
 	sc := model.AttackScenario{
 		ID:            fmt.Sprintf("SCN-SAST-%s-%s-L%d", sanitizeID(f.RuleID), sanitizeID(filepath.ToSlash(f.File)), f.Line),
 		Category:      entry.Category,
-		Title:         fmt.Sprintf("[%s] %s (%s:%d)", cweOut, entry.Name, filepath.Base(f.File), f.Line),
+		Title:         fmt.Sprintf("[%s] %s (%s:%d)", titleCWE, entry.Name, filepath.Base(f.File), f.Line),
 		Priority:      scoreToPriority(score),
 		Score:         score,
 		SourceKind:    "sast",
@@ -220,9 +255,9 @@ func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []mo
 	return sc
 }
 
-func buildSCAScenario(m model.VulnMatch, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
+func buildSCAScenario(m model.VulnMatch, pickedCWE string, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
 	env := inferSCAEnvironment(m, ifaces)
-	reachable := len(ifaces) > 0
+	reachable := len(ifaces) > 0 && linkBasis != "guess"
 	score := baseSeverityScore(m.Severity)
 	if m.CvssScore > score {
 		score = m.CvssScore
@@ -247,7 +282,7 @@ func buildSCAScenario(m model.VulnMatch, entry kb.KnowledgeEntry, ifaces []model
 		entryLabel = describeInterfaceEntry(ifaces[0])
 	}
 
-	cweOut, mappedFrom := resolveCWEFields(m.CWE.First(), entry.CWE)
+	cweOut, mappedFrom := resolveCWEFields(pickedCWE, entry.CWE)
 	steps := buildSteps(entryLabel, fmt.Sprintf("%s@%s (%s)", m.PackageName, m.PackageVersion, m.VulnID), entry, nil, env)
 
 	sc := model.AttackScenario{

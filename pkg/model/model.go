@@ -121,7 +121,7 @@ func extractItemText(raw json.RawMessage) string {
 	}
 	var obj map[string]any
 	if json.Unmarshal(raw, &obj) == nil {
-		for _, k := range []string{"value", "name", "type", "algo", "algorithm", "hex", "sync", "field", "expr"} {
+		for _, k := range []string{"bytes", "value", "name", "type", "algo", "algorithm", "hex", "sync", "field", "expr"} {
 			if v, ok := obj[k]; ok && v != nil {
 				return fmt.Sprint(v)
 			}

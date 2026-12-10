@@ -312,3 +312,66 @@ func TestBatch2_B44ToB52(t *testing.T) {
 		t.Errorf("missing scenario checks: java=%v unk=%v sca=%v", gotJava, gotUnk, gotSCA)
 	}
 }
+
+func TestBatch3_B58ToB60(t *testing.T) {
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var syncFrame model.FrameSpec
+	if err := json.Unmarshal([]byte(`{"sync":[{"bytes":"0xAA"}]}`), &syncFrame); err != nil {
+		t.Fatal(err)
+	}
+
+	bundle := InputBundle{
+		SAST: &model.SASTReport{
+			Findings: []model.SASTFinding{
+				{
+					ID: "unrelated-c", RuleID: "cpp-strcpy", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "c", File: "other.c", Line: 12, CWE: "CWE-120",
+				},
+				{
+					ID: "empty-cwe", RuleID: "custom-rule", Type: "VULNERABILITY", Severity: "MEDIUM",
+					Language: "python", File: "app.py", Line: 5, CWE: "",
+				},
+			},
+		},
+		SBOM: &model.ScanReport{
+			Matches: []model.VulnMatch{
+				{PackageID: "p-ws", PackageName: "ws", PackageVersion: "8.0.0", VulnID: "CVE-2025-10", Severity: "HIGH", CWE: model.FlexStringSlice{"CWE-9999", "CWE-79"}},
+			},
+		},
+		Iface: &model.IfaceReport{
+			Interfaces: []model.InterfaceItem{
+				{UID: "IF-SER", Kind: "serial", Name: "UART", File: "uart.c", Spec: &model.InterfaceSpec{Frame: &syncFrame}},
+				{UID: "IF-NEWS", Kind: "http-server", Name: "news-api"},
+			},
+		},
+	}
+
+	scenarios, _ := Build(bundle, knowledge)
+	for _, sc := range scenarios {
+		if sc.File == "other.c" {
+			if sc.LinkBasis != "guess" || sc.Reachable {
+				t.Errorf("B-58 failed: unrelated C file should be linkBasis=guess reachable=false, got basis=%s reachable=%v", sc.LinkBasis, sc.Reachable)
+			}
+			if sc.Fuzz == nil || !strings.Contains(strings.Join(sc.Fuzz.Mutators, ","), "preserve-sync(0xAA)") {
+				t.Errorf("B-60 failed: expected preserve-sync(0xAA), got %+v", sc.Fuzz)
+			}
+		}
+		if sc.File == "app.py" {
+			if sc.CWE != "" || sc.MappedFrom != "CWE-20" {
+				t.Errorf("B-60 failed: empty CWE should leave CWE=\"\" and MappedFrom=\"CWE-20\", got CWE=%q MappedFrom=%q", sc.CWE, sc.MappedFrom)
+			}
+		}
+		if sc.SourceID == "CVE-2025-10" {
+			if sc.LinkBasis != "none" || sc.Reachable {
+				t.Errorf("B-58 failed: ws should not match news-api, got basis=%s reachable=%v", sc.LinkBasis, sc.Reachable)
+			}
+			if sc.CWE != "CWE-79" || sc.MappedFrom != "" {
+				t.Errorf("B-59 failed: expected CWE-79 with empty MappedFrom, got CWE=%s MappedFrom=%s", sc.CWE, sc.MappedFrom)
+			}
+		}
+	}
+}
