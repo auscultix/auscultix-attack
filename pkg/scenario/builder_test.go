@@ -418,3 +418,43 @@ func TestBatch4_B67(t *testing.T) {
 		}
 	}
 }
+
+func TestBuild_IfaceFlowsDataflow(t *testing.T) {
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := InputBundle{
+		SAST: &model.SASTReport{
+			Findings: []model.SASTFinding{
+				{
+					ID: "ssrf-helper", RuleID: "java-ssrf-taint", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "java", File: "java/Fetcher.java", Line: 25, CWE: "CWE-918",
+				},
+			},
+		},
+		Iface: &model.IfaceReport{
+			Interfaces: []model.InterfaceItem{
+				{
+					UID: "IF-WEB-001", Kind: "http-server", Name: "Controller", File: "java/UserController.java",
+					Flows: []model.IfaceFlow{
+						{
+							Role: "url", Expr: "target", Loc: "java/Fetcher.java:25", Line: 25,
+							Values: []model.IfaceFlowValue{
+								{Chain: []model.IfaceFlowHop{{Loc: "java/UserController.java:48"}}},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	scenarios, _ := Build(bundle, knowledge)
+	if len(scenarios) != 1 {
+		t.Fatalf("expected 1 scenario, got %d", len(scenarios))
+	}
+	if scenarios[0].LinkBasis != "dataflow" || len(scenarios[0].InterfaceUIDs) == 0 || scenarios[0].InterfaceUIDs[0] != "IF-WEB-001" {
+		t.Errorf("expected flows[] to link IF-WEB-001 with linkBasis=dataflow, got uids=%v basis=%s",
+			scenarios[0].InterfaceUIDs, scenarios[0].LinkBasis)
+	}
+}

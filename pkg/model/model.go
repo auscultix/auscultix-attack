@@ -205,6 +205,29 @@ type InterfaceSpec struct {
 	Frame *FrameSpec `json:"frame,omitempty"`
 }
 
+type IfaceFlowHop struct {
+	Loc  string `json:"loc,omitempty"`
+	Expr string `json:"expr,omitempty"`
+	Note string `json:"note,omitempty"`
+}
+
+type IfaceFlowValue struct {
+	Kind   string         `json:"kind,omitempty"`
+	Text   string         `json:"text,omitempty"`
+	Source string         `json:"source,omitempty"`
+	Chain  []IfaceFlowHop `json:"chain,omitempty"`
+}
+
+type IfaceFlow struct {
+	Role   string           `json:"role,omitempty"`
+	Expr   string           `json:"expr,omitempty"`
+	Sink   string           `json:"sink,omitempty"`
+	Loc    string           `json:"loc,omitempty"`
+	Line   int              `json:"line,omitempty"`
+	Func   string           `json:"func,omitempty"`
+	Values []IfaceFlowValue `json:"values,omitempty"`
+}
+
 type InterfaceItem struct {
 	UID       string         `json:"uid"`
 	Kind      string         `json:"kind"`
@@ -219,6 +242,7 @@ type InterfaceItem struct {
 	Subtypes  []string       `json:"subtypes,omitempty"`
 	Notes     []string       `json:"notes,omitempty"`
 	Spec      *InterfaceSpec `json:"spec,omitempty"`
+	Flows     []IfaceFlow    `json:"flows,omitempty"`
 }
 
 type IfaceReport struct {

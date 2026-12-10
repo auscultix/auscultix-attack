@@ -113,6 +113,10 @@ func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) (
 			sameFileMatches = append(sameFileMatches, it)
 			continue
 		}
+		if ifaceFlowsMatchSAST(f, fSlash, it) {
+			dataflowMatches = append(dataflowMatches, it)
+			continue
+		}
 		isServer := strings.Contains(strings.ToLower(it.Kind), "server") || strings.Contains(it.Direction, "수신") || strings.Contains(it.Direction, "서버")
 		hasRoutes := it.Spec != nil && it.Spec.HTTP != nil && len(it.Spec.HTTP.Routes) > 0
 		hasFrame := it.Spec != nil && it.Spec.Frame != nil
@@ -149,6 +153,35 @@ func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) (
 		return guessMatches, "guess"
 	}
 	return nil, "none"
+}
+
+func flowLocMatchesFile(loc, fSlash string) bool {
+	if loc == "" {
+		return false
+	}
+	// loc is typically "path/to/file.java:50"
+	filePart := loc
+	if idx := strings.LastIndexByte(loc, ':'); idx > 0 {
+		filePart = loc[:idx]
+	}
+	lSlash := filepath.ToSlash(strings.ToLower(filePart))
+	return lSlash != "" && (lSlash == fSlash || strings.HasSuffix(fSlash, "/"+lSlash) || strings.HasSuffix(lSlash, "/"+fSlash))
+}
+
+func ifaceFlowsMatchSAST(f model.SASTFinding, fSlash string, it model.InterfaceItem) bool {
+	for _, fl := range it.Flows {
+		if flowLocMatchesFile(fl.Loc, fSlash) {
+			return true
+		}
+		for _, v := range fl.Values {
+			for _, hop := range v.Chain {
+				if flowLocMatchesFile(hop.Loc, fSlash) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func containsWordToken(haystack, needle string) bool {
