@@ -1,0 +1,220 @@
+package scenario
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"auscultix-attack/pkg/kb"
+	"auscultix-attack/pkg/model"
+)
+
+func TestBuildScenarios_SAST_SBOM_IfaceCorrelation(t *testing.T) {
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bundle := InputBundle{
+		SAST: &model.SASTReport{
+			Findings: []model.SASTFinding{
+				{
+					ID: "sonar-long-function:app.js:1", RuleID: "sonar-long-function", Type: "CODE_SMELL", Severity: "LOW",
+					File: "app.js", Line: 1,
+				},
+				{
+					ID: "js-sqli-taint:routes/orders.js:42", RuleID: "js-sqli-taint", Type: "VULNERABILITY", Severity: "CRITICAL",
+					Language: "javascript", File: "routes/orders.js", Line: 42, Function: "searchOrders", CWE: "CWE-89",
+					TaintPath: []model.TaintStep{
+						{Line: 39, Code: "const q = req.query.q;", Kind: "source"},
+						{Line: 42, Code: "db.query('SELECT * FROM orders WHERE name = ' + q);", Kind: "sink"},
+					},
+				},
+				{
+					ID: "cpp-strcpy:src/parser.c:88", RuleID: "cpp-strcpy", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "c", File: "src/parser.c", Line: 88, Function: "parseFrame", CWE: "CWE-120",
+				},
+			},
+		},
+		SBOM: &model.ScanReport{
+			Matches: []model.VulnMatch{
+				{
+					PackageID: "pkg-1", PackageName: "evil-lib", PackageVersion: "1.0.0",
+					VulnID: "MAL-2026-1001", Severity: "CRITICAL", IsKEV: true,
+				},
+			},
+		},
+		Iface: &model.IfaceReport{
+			Interfaces: []model.InterfaceItem{
+				{
+					UID: "IF-http-1", Kind: "http-server", Name: "Express API", File: "routes/orders.js",
+					Spec: &model.InterfaceSpec{
+						HTTP: &model.HTTPSpec{Routes: []model.HTTPRoute{{Method: "GET", Path: "/api/orders"}}},
+					},
+				},
+				{
+					UID: "IF-serial-1", Kind: "serial", Name: "DeviceUART", Protocol: "UART", File: "src/parser.c",
+					Spec: &model.InterfaceSpec{
+						Frame: &model.FrameSpec{Sync: "0xAA55", Lengths: []string{"len_u16"}, Checksum: "crc16"},
+					},
+				},
+			},
+		},
+	}
+
+	scenarios, sum := Build(bundle, knowledge)
+	if sum.Total != 3 {
+		t.Fatalf("expected 3 security scenarios (skipping CODE_SMELL), got %d", sum.Total)
+	}
+	if sum.Reachable != 3 {
+		t.Errorf("expected 3 reachable scenarios (2 SAST + 1 SCA), got %d", sum.Reachable)
+	}
+	if sum.CAPECCount < 3 || sum.ATTACKCount < 3 {
+		t.Errorf("expected >=3 CAPEC and ATT&CK mappings, got CAPEC=%d ATT&CK=%d", sum.CAPECCount, sum.ATTACKCount)
+	}
+
+	var gotSQLi, gotBuf, gotMal bool
+	for _, sc := range scenarios {
+		if sc.SourceID == "js-sqli-taint" {
+			gotSQLi = true
+			if !sc.Reachable || len(sc.InterfaceUIDs) == 0 || sc.InterfaceUIDs[0] != "IF-http-1" {
+				t.Errorf("SQLi scenario should link IF-http-1, got %+v", sc.InterfaceUIDs)
+			}
+			if sc.CAPEC[0].ID != "CAPEC-66" || sc.ATTACK[0].TechniqueID != "T1190" {
+				t.Errorf("unexpected SQLi CAPEC/ATT&CK: %+v / %+v", sc.CAPEC, sc.ATTACK)
+			}
+			if sc.Penetration == nil || !strings.Contains(sc.Penetration.ProbeTemplate, "/api/orders") {
+				t.Errorf("expected penetration probe template with /api/orders")
+			}
+			if !strings.Contains(sc.Mermaid, "flowchart LR") || !strings.Contains(sc.Mermaid, "CAPEC-66") {
+				t.Errorf("expected mermaid diagram with CAPEC-66, got %s", sc.Mermaid)
+			}
+		}
+		if sc.SourceID == "cpp-strcpy" {
+			gotBuf = true
+			if sc.Fuzz == nil || sc.Fuzz.TargetSurface != "binary-frame" {
+				t.Errorf("expected binary-frame fuzz spec for CWE-120 + IF-serial-1, got %+v", sc.Fuzz)
+			}
+			joined := strings.Join(sc.Fuzz.Mutators, ",")
+			if !strings.Contains(joined, "preserve-sync(0xAA55)") || !strings.Contains(joined, "recalculate-checksum(crc16)") {
+				t.Errorf("expected frame-aware fuzz mutators, got %v", sc.Fuzz.Mutators)
+			}
+		}
+		if sc.SourceID == "MAL-2026-1001" {
+			gotMal = true
+			if sc.Priority != "CRITICAL" || sc.ATTACK[0].TechniqueID != "T1195.002" {
+				t.Errorf("expected CRITICAL + T1195.002 for MAL-*, got %s / %+v", sc.Priority, sc.ATTACK)
+			}
+		}
+	}
+	if !gotSQLi || !gotBuf || !gotMal {
+		t.Errorf("missing expected scenarios: sqli=%v buf=%v mal=%v", gotSQLi, gotBuf, gotMal)
+	}
+}
+
+func TestLoadPackWithSHA256(t *testing.T) {
+	dir := t.TempDir()
+	rulesJSON := `[{"cwe":"CWE-999","name":"Custom Test","category":"penetration","capec":[{"id":"CAPEC-1","name":"Test"}],"attack":[{"techniqueId":"T1000","techniqueName":"TestTech","tactic":"Execution"}],"probeVectors":["test"],"expectedOracles":["oracle"]}]`
+	if err := os.WriteFile(filepath.Join(dir, "custom.json"), []byte(rulesJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(rulesJSON))
+	manifest := `{"kind":"attack","schema":1,"version":"2026.12.10.1","files":{"custom.json":"` + hex.EncodeToString(sum[:]) + `"}}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	k, err := kb.Load(dir)
+	if err != nil {
+		t.Fatalf("kb.Load failed: %v", err)
+	}
+	if k.PackVersion != "2026.12.10.1" {
+		t.Errorf("expected packVersion 2026.12.10.1, got %s", k.PackVersion)
+	}
+	e := k.Lookup("CWE-999", "", "")
+	if len(e.CAPEC) == 0 || e.CAPEC[0].ID != "CAPEC-1" {
+		t.Errorf("expected custom CWE-999 CAPEC-1, got %+v", e)
+	}
+}
+
+func TestEnvironmentDifferentiation_SameCWE_DifferentEnv(t *testing.T) {
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bundle := InputBundle{
+		SAST: &model.SASTReport{
+			Findings: []model.SASTFinding{
+				{
+					ID: "sqli-express", RuleID: "js-sqli-taint", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "javascript", File: "routes/public.js", Line: 10, Function: "list", CWE: "CWE-89",
+					TaintPath: []model.TaintStep{{Line: 9, Code: "const q = req.query.q;", Kind: "source"}},
+				},
+				{
+					ID: "sqli-spring", RuleID: "java-sqli-taint", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "java", File: "AdminCtrl.java", Line: 25, Function: "findAdmin", CWE: "CWE-89",
+					TaintPath: []model.TaintStep{{Line: 22, Code: "@RequestParam String q", Kind: "source"}},
+				},
+				{
+					ID: "sqli-android", RuleID: "java-sqli-taint", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "kotlin", File: "Repo.kt", Line: 15, Function: "unsafeQuery", CWE: "CWE-89",
+					Snippet:   `db.rawQuery("SELECT * FROM users WHERE id = '$id'", null)`,
+					TaintPath: []model.TaintStep{{Line: 14, Code: `val id = intent.getStringExtra("id")`, Kind: "source"}},
+				},
+				{
+					ID: "hl7-buf", RuleID: "cpp-strcpy", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "cpp", File: "hl7_recv.cpp", Line: 40, Function: "onMsg", CWE: "CWE-120",
+				},
+			},
+		},
+		Iface: &model.IfaceReport{
+			Interfaces: []model.InterfaceItem{
+				{
+					UID: "IF-http-pub", Kind: "http-server", Name: "PublicHTTP", File: "routes/public.js", TLS: false,
+					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: false, Routes: []model.HTTPRoute{{Method: "GET", Path: "/public"}}}},
+				},
+				{
+					UID: "IF-https-adm", Kind: "http-server", Name: "AdminHTTPS", File: "AdminCtrl.java", TLS: true,
+					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: true, Routes: []model.HTTPRoute{{Method: "POST", Path: "/admin/find", Auth: true}}}},
+				},
+				{
+					UID: "IF-sock-hl7", Kind: "socket", Name: "HL7Listener", Protocol: "HL7", File: "hl7_recv.cpp",
+				},
+			},
+		},
+	}
+
+	scenarios, _ := Build(bundle, knowledge)
+	byFile := map[string]model.AttackScenario{}
+	for _, sc := range scenarios {
+		byFile[sc.File] = sc
+	}
+
+	exp := byFile["routes/public.js"]
+	spr := byFile["AdminCtrl.java"]
+	and := byFile["Repo.kt"]
+	hl7 := byFile["hl7_recv.cpp"]
+
+	if exp.Environment == nil || exp.Environment.Framework != "express" || exp.Environment.Protocol != "http" {
+		t.Errorf("expected express/http env, got %+v", exp.Environment)
+	}
+	if spr.Environment == nil || spr.Environment.Framework != "spring" || spr.Environment.Protocol != "https" {
+		t.Errorf("expected spring/https env, got %+v", spr.Environment)
+	}
+	if exp.Score <= spr.Score {
+		t.Errorf("expected unauth cleartext express score (%.1f) > auth TLS spring score (%.1f)", exp.Score, spr.Score)
+	}
+	if !strings.Contains(spr.Penetration.ProbeTemplate, "Authorization: Bearer") {
+		t.Errorf("expected auth header in spring probe template, got %s", spr.Penetration.ProbeTemplate)
+	}
+	if and.Environment == nil || and.Environment.Runtime != "android" || !strings.Contains(and.Penetration.ProbeTemplate, "adb shell am start") {
+		t.Errorf("expected android runtime + adb probe for Repo.kt, got %+v / %s", and.Environment, and.Penetration.ProbeTemplate)
+	}
+	if hl7.Fuzz == nil || hl7.Fuzz.TargetSurface != "hl7-mllp" || !strings.Contains(hl7.Fuzz.HarnessDraft, "LLVMFuzzerTestOneInput") {
+		t.Errorf("expected hl7-mllp + libFuzzer harness for hl7_recv.cpp, got %+v", hl7.Fuzz)
+	}
+}

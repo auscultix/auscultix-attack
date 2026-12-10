@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "auscultix-attack",
+  "version": "0.1.0",
+  "contract": 1,
+  "kind": "attack",
+  "packs": {
+    "attack": [1]
+  },
+  "commands": {
+    "version": {
+      "args": ["version"]
+    },
+    "plan": {
+      "args": ["-sast", "{sast}", "-sbom", "{sbom}", "-iface", "{iface}", "-o", "json={out}"]
+    }
+  }
+}
