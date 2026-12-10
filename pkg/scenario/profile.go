@@ -22,7 +22,7 @@ func inferSASTEnvironment(f model.SASTFinding, ifaces []model.InterfaceItem) *mo
 	}
 	blob := codeBlob.String()
 
-	// 1. Infer Framework & Runtime
+	// 1. Infer Framework & Runtime (language-scoped for B-50)
 	switch {
 	case strings.Contains(blob, "android") || strings.Contains(blob, "getintent") || strings.Contains(blob, "getstringextra") ||
 		strings.Contains(blob, "webview") || strings.Contains(blob, "rawquery") || strings.Contains(blob, "@javascriptinterface"):
@@ -38,15 +38,31 @@ func inferSASTEnvironment(f model.SASTFinding, ifaces []model.InterfaceItem) *mo
 		env.ContextNotes = append(env.ContextNotes, "Native C/C++ memory/process boundary")
 	default:
 		env.Runtime = "web-backend"
-		switch {
-		case strings.Contains(blob, "req.query") || strings.Contains(blob, "req.body") || strings.Contains(blob, "express") || strings.Contains(blob, "res.send"):
-			env.Framework = "express"
-		case strings.Contains(blob, "@requestparam") || strings.Contains(blob, "@requestbody") || strings.Contains(blob, "jdbctemplate"):
-			env.Framework = "spring"
-		case strings.Contains(blob, "request.args") || strings.Contains(blob, "request.form") || strings.Contains(blob, "flask"):
-			env.Framework = "flask"
-		case strings.Contains(blob, "request.get") || strings.Contains(blob, "request.post") || strings.Contains(blob, "django"):
-			env.Framework = "django"
+		switch lang {
+		case "javascript", "typescript":
+			if strings.Contains(blob, "req.query") || strings.Contains(blob, "req.body") || strings.Contains(blob, "express") || strings.Contains(blob, "res.send") {
+				env.Framework = "express"
+			}
+		case "java", "kotlin":
+			if strings.Contains(blob, "@requestparam") || strings.Contains(blob, "@requestbody") || strings.Contains(blob, "jdbctemplate") {
+				env.Framework = "spring"
+			} else if strings.Contains(blob, "getparameter(") || strings.Contains(blob, "httpservlet") {
+				env.Framework = "servlet"
+			}
+		case "python":
+			if strings.Contains(blob, "request.args") || strings.Contains(blob, "request.form") || strings.Contains(blob, "flask") {
+				env.Framework = "flask"
+			} else if strings.Contains(blob, "request.get") || strings.Contains(blob, "request.post") || strings.Contains(blob, "django") {
+				env.Framework = "django"
+			}
+		case "go":
+			if strings.Contains(blob, "gin.") {
+				env.Framework = "gin"
+			}
+		case "php":
+			if strings.Contains(blob, "$_get") || strings.Contains(blob, "$_post") {
+				env.Framework = "php-web"
+			}
 		}
 	}
 
@@ -89,9 +105,9 @@ func enrichEnvFromInterfaces(env *model.EnvironmentContext, ifaces []model.Inter
 			}
 		}
 		if it.Spec != nil && it.Spec.HTTP != nil {
-			auth := it.Spec.HTTP.Auth
+			auth := it.Spec.HTTP.Auth.Required
 			for _, r := range it.Spec.HTTP.Routes {
-				if r.Auth {
+				if r.Auth.Required {
 					auth = true
 				}
 			}

@@ -72,7 +72,7 @@ func Load(packDir string) (*KnowledgeBase, error) {
 			if err := json.Unmarshal(data, &extra); err == nil {
 				for _, e := range extra {
 					if e.CWE != "" {
-						kb.Entries[normalizeCWE(e.CWE)] = e
+						kb.Entries[NormalizeCWE(e.CWE)] = e
 					}
 				}
 			}
@@ -83,7 +83,7 @@ func Load(packDir string) (*KnowledgeBase, error) {
 }
 
 func (kb *KnowledgeBase) Lookup(cwe, ruleID, vulnID string) KnowledgeEntry {
-	norm := normalizeCWE(cwe)
+	norm := NormalizeCWE(cwe)
 	if norm != "" {
 		if e, ok := kb.Entries[norm]; ok {
 			return e
@@ -118,7 +118,7 @@ func (kb *KnowledgeBase) Lookup(cwe, ruleID, vulnID string) KnowledgeEntry {
 	return kb.Entries["CWE-20"]
 }
 
-func normalizeCWE(cwe string) string {
+func NormalizeCWE(cwe string) string {
 	s := strings.ToUpper(strings.TrimSpace(cwe))
 	if s == "" {
 		return ""

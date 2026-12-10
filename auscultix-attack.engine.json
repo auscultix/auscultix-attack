@@ -1,18 +1,39 @@
 {
-  "schema": 1,
+  "manifest": 1,
   "name": "auscultix-attack",
   "version": "0.1.0",
   "contract": 1,
-  "kind": "attack",
+  "executable": {
+    "windows-amd64": "auscultix-attack.exe",
+    "linux-amd64": "auscultix-attack"
+  },
+  "stages": {
+    "attack": {
+      "args": [
+        "-sast",
+        "{sast}",
+        "-sbom",
+        "{sbom}",
+        "-iface",
+        "{iface}",
+        "-pack",
+        "{rules}",
+        "-o",
+        "json={out}"
+      ],
+      "requires": [
+        "rules"
+      ]
+    }
+  },
   "packs": {
-    "attack": [1]
+    "attack": [
+      1
+    ]
   },
   "commands": {
-    "version": {
-      "args": ["version"]
-    },
-    "plan": {
-      "args": ["-sast", "{sast}", "-sbom", "{sbom}", "-iface", "{iface}", "-o", "json={out}"]
-    }
+    "version": [
+      "version"
+    ]
   }
 }

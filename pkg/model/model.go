@@ -1,5 +1,137 @@
 package model
 
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// FlexStringSlice unmarshals either a JSON string or a JSON array of strings.
+type FlexStringSlice []string
+
+func (f *FlexStringSlice) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if s == "" || s == "null" {
+		*f = nil
+		return nil
+	}
+	if strings.HasPrefix(s, "[") {
+		var arr []string
+		if err := json.Unmarshal(data, &arr); err != nil {
+			return err
+		}
+		*f = arr
+		return nil
+	}
+	var single string
+	if err := json.Unmarshal(data, &single); err != nil {
+		return err
+	}
+	if single != "" {
+		*f = []string{single}
+	}
+	return nil
+}
+
+func (f FlexStringSlice) First() string {
+	if len(f) > 0 {
+		return f[0]
+	}
+	return ""
+}
+
+// FlexAuth unmarshals either a bool or a []string (e.g. ["API Key"]) from auscultix-iface.
+type FlexAuth struct {
+	Required bool
+	Methods  []string
+}
+
+func (a *FlexAuth) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if s == "" || s == "null" {
+		return nil
+	}
+	if s == "true" || s == "false" {
+		var b bool
+		if err := json.Unmarshal(data, &b); err != nil {
+			return err
+		}
+		a.Required = b
+		return nil
+	}
+	var methods []string
+	if err := json.Unmarshal(data, &methods); err == nil {
+		a.Methods = methods
+		a.Required = len(methods) > 0
+		return nil
+	}
+	var one string
+	if err := json.Unmarshal(data, &one); err == nil && one != "" {
+		a.Methods = []string{one}
+		a.Required = true
+		return nil
+	}
+	return nil
+}
+
+// FlexTextList unmarshals a string, []string, object, or []object into readable string tokens.
+type FlexTextList []string
+
+func (l *FlexTextList) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if s == "" || s == "null" {
+		return nil
+	}
+	if strings.HasPrefix(s, `"`) {
+		var one string
+		if err := json.Unmarshal(data, &one); err != nil {
+			return err
+		}
+		if one != "" {
+			*l = []string{one}
+		}
+		return nil
+	}
+	if strings.HasPrefix(s, "[") {
+		var raw []json.RawMessage
+		if err := json.Unmarshal(data, &raw); err != nil {
+			return err
+		}
+		var out []string
+		for _, item := range raw {
+			out = append(out, extractItemText(item))
+		}
+		*l = out
+		return nil
+	}
+	if strings.HasPrefix(s, "{") {
+		txt := extractItemText(data)
+		if txt != "" {
+			*l = []string{txt}
+		}
+		return nil
+	}
+	return nil
+}
+
+func extractItemText(raw json.RawMessage) string {
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return str
+	}
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) == nil {
+		for _, k := range []string{"value", "name", "type", "algo", "algorithm", "hex", "sync", "field", "expr"} {
+			if v, ok := obj[k]; ok && v != nil {
+				return fmt.Sprint(v)
+			}
+		}
+		b, _ := json.Marshal(obj)
+		return string(b)
+	}
+	return strings.TrimSpace(string(raw))
+}
+
 // Input types compatible with auscultix-sast, auscultix-sbom, and auscultix-iface outputs.
 
 type TaintStep struct {
@@ -31,18 +163,18 @@ type SASTReport struct {
 }
 
 type VulnMatch struct {
-	PackageID      string   `json:"packageId"`
-	PackageName    string   `json:"packageName"`
-	PackageVersion string   `json:"packageVersion"`
-	PackageType    string   `json:"packageType,omitempty"`
-	VulnID         string   `json:"vulnId"`
-	Aliases        []string `json:"aliases,omitempty"`
-	Severity       string   `json:"severity"`
-	CvssScore      float64  `json:"cvssScore,omitempty"`
-	IsKEV          bool     `json:"isKEV,omitempty"`
-	EPSS           float64  `json:"epss,omitempty"`
-	Summary        string   `json:"summary,omitempty"`
-	CWE            string   `json:"cwe,omitempty"`
+	PackageID      string          `json:"packageId"`
+	PackageName    string          `json:"packageName"`
+	PackageVersion string          `json:"packageVersion"`
+	PackageType    string          `json:"packageType,omitempty"`
+	VulnID         string          `json:"vulnId"`
+	Aliases        []string        `json:"aliases,omitempty"`
+	Severity       string          `json:"severity"`
+	CvssScore      float64         `json:"cvssScore,omitempty"`
+	IsKEV          bool            `json:"isKEV,omitempty"`
+	EPSS           float64         `json:"epss,omitempty"`
+	Summary        string          `json:"summary,omitempty"`
+	CWE            FlexStringSlice `json:"cwe,omitempty"`
 }
 
 type ScanReport struct {
@@ -50,21 +182,22 @@ type ScanReport struct {
 }
 
 type HTTPRoute struct {
-	Method string `json:"method,omitempty"`
-	Path   string `json:"path,omitempty"`
-	Auth   bool   `json:"auth,omitempty"`
+	Method string   `json:"method,omitempty"`
+	Path   string   `json:"path,omitempty"`
+	Line   int      `json:"line,omitempty"`
+	Auth   FlexAuth `json:"auth,omitempty"`
 }
 
 type FrameSpec struct {
-	Sync     string   `json:"sync,omitempty"`
-	Lengths  []string `json:"lengths,omitempty"`
-	Fields   []string `json:"fields,omitempty"`
-	Checksum string   `json:"checksum,omitempty"`
+	Sync     FlexTextList `json:"sync,omitempty"`
+	Lengths  FlexTextList `json:"lengths,omitempty"`
+	Fields   FlexTextList `json:"fields,omitempty"`
+	Checksum FlexTextList `json:"checksum,omitempty"`
 }
 
 type HTTPSpec struct {
 	Routes []HTTPRoute `json:"routes,omitempty"`
-	Auth   bool        `json:"auth,omitempty"`
+	Auth   FlexAuth    `json:"auth,omitempty"`
 }
 
 type InterfaceSpec struct {
@@ -80,6 +213,8 @@ type InterfaceItem struct {
 	Protocol  string         `json:"protocol,omitempty"`
 	TLS       bool           `json:"tls,omitempty"`
 	File      string         `json:"file,omitempty"`
+	Path      string         `json:"path,omitempty"`
+	Paths     []string       `json:"paths,omitempty"`
 	Line      int            `json:"line,omitempty"`
 	Subtypes  []string       `json:"subtypes,omitempty"`
 	Notes     []string       `json:"notes,omitempty"`
@@ -108,19 +243,21 @@ type ATTACKRef struct {
 }
 
 type ScenarioStep struct {
-	Order       int    `json:"order"`
-	Phase       string `json:"phase"` // recon, entry, delivery, trigger, oracle
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Target      string `json:"target,omitempty"`
-	Oracle      string `json:"oracle,omitempty"`
+	Order       int            `json:"order"`
+	Phase       string         `json:"phase"`             // recon, entry, delivery, trigger, oracle
+	StepKey     string         `json:"stepKey,omitempty"` // structured key for localization
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Target      string         `json:"target,omitempty"`
+	Oracle      string         `json:"oracle,omitempty"`
+	Data        map[string]any `json:"data,omitempty"`
 }
 
 type FuzzSpec struct {
 	TargetSurface string   `json:"targetSurface"`
 	Protocol      string   `json:"protocol,omitempty"`
 	Mutators      []string `json:"mutators"`
-	Seeds         []string `json:"seeds"`
+	Seeds         []string `json:"seeds,omitempty"`
 	Oracles       []string `json:"oracles"`
 	HarnessDraft  string   `json:"harnessDraft,omitempty"`
 }
@@ -152,10 +289,12 @@ type AttackScenario struct {
 	SourceKind    string              `json:"sourceKind"` // sast | sca
 	SourceID      string              `json:"sourceId"`   // ruleId or vulnId
 	CWE           string              `json:"cwe,omitempty"`
+	MappedFrom    string              `json:"mappedFrom,omitempty"` // fallback knowledge CWE when original CWE is not directly in KB
 	File          string              `json:"file,omitempty"`
 	Line          int                 `json:"line,omitempty"`
 	Function      string              `json:"function,omitempty"`
 	InterfaceUIDs []string            `json:"interfaceUids,omitempty"`
+	LinkBasis     string              `json:"linkBasis,omitempty"` // dataflow | same-file | name | none
 	Reachable     bool                `json:"reachable"`
 	Environment   *EnvironmentContext `json:"environment,omitempty"`
 	CAPEC         []CAPECRef          `json:"capec,omitempty"`

@@ -3,6 +3,7 @@ package scenario
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,19 +59,19 @@ func TestBuildScenarios_SAST_SBOM_IfaceCorrelation(t *testing.T) {
 				{
 					UID: "IF-serial-1", Kind: "serial", Name: "DeviceUART", Protocol: "UART", File: "src/parser.c",
 					Spec: &model.InterfaceSpec{
-						Frame: &model.FrameSpec{Sync: "0xAA55", Lengths: []string{"len_u16"}, Checksum: "crc16"},
+						Frame: &model.FrameSpec{Sync: model.FlexTextList{"0xAA55"}, Lengths: model.FlexTextList{"len_u16"}, Checksum: model.FlexTextList{"crc16"}},
 					},
 				},
 			},
 		},
 	}
 
-	scenarios, sum := Build(bundle, knowledge)
+	scenarios, sum := Build(bundle, knowledge, BuildOptions{IncludeDrafts: true})
 	if sum.Total != 3 {
 		t.Fatalf("expected 3 security scenarios (skipping CODE_SMELL), got %d", sum.Total)
 	}
-	if sum.Reachable != 3 {
-		t.Errorf("expected 3 reachable scenarios (2 SAST + 1 SCA), got %d", sum.Reachable)
+	if sum.Reachable != 2 {
+		t.Errorf("expected 2 reachable SAST scenarios (unlinked SCA should not be reachable), got %d", sum.Reachable)
 	}
 	if sum.CAPECCount < 3 || sum.ATTACKCount < 3 {
 		t.Errorf("expected >=3 CAPEC and ATT&CK mappings, got CAPEC=%d ATT&CK=%d", sum.CAPECCount, sum.ATTACKCount)
@@ -175,11 +176,11 @@ func TestEnvironmentDifferentiation_SameCWE_DifferentEnv(t *testing.T) {
 			Interfaces: []model.InterfaceItem{
 				{
 					UID: "IF-http-pub", Kind: "http-server", Name: "PublicHTTP", File: "routes/public.js", TLS: false,
-					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: false, Routes: []model.HTTPRoute{{Method: "GET", Path: "/public"}}}},
+					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: model.FlexAuth{Required: false}, Routes: []model.HTTPRoute{{Method: "GET", Path: "/public"}}}},
 				},
 				{
 					UID: "IF-https-adm", Kind: "http-server", Name: "AdminHTTPS", File: "AdminCtrl.java", TLS: true,
-					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: true, Routes: []model.HTTPRoute{{Method: "POST", Path: "/admin/find", Auth: true}}}},
+					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: model.FlexAuth{Required: true}, Routes: []model.HTTPRoute{{Method: "POST", Path: "/admin/find", Auth: model.FlexAuth{Required: true}}}}},
 				},
 				{
 					UID: "IF-sock-hl7", Kind: "socket", Name: "HL7Listener", Protocol: "HL7", File: "hl7_recv.cpp",
@@ -188,7 +189,7 @@ func TestEnvironmentDifferentiation_SameCWE_DifferentEnv(t *testing.T) {
 		},
 	}
 
-	scenarios, _ := Build(bundle, knowledge)
+	scenarios, _ := Build(bundle, knowledge, BuildOptions{IncludeDrafts: true})
 	byFile := map[string]model.AttackScenario{}
 	for _, sc := range scenarios {
 		byFile[sc.File] = sc
@@ -216,5 +217,98 @@ func TestEnvironmentDifferentiation_SameCWE_DifferentEnv(t *testing.T) {
 	}
 	if hl7.Fuzz == nil || hl7.Fuzz.TargetSurface != "hl7-mllp" || !strings.Contains(hl7.Fuzz.HarnessDraft, "LLVMFuzzerTestOneInput") {
 		t.Errorf("expected hl7-mllp + libFuzzer harness for hl7_recv.cpp, got %+v", hl7.Fuzz)
+	}
+}
+
+func TestBatch2_B44ToB52(t *testing.T) {
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawIface, err := os.ReadFile(filepath.Join("testdata", "iface.json"))
+	if err != nil {
+		t.Fatalf("read testdata/iface.json: %v", err)
+	}
+	var ifaceRep model.IfaceReport
+	if err := json.Unmarshal(rawIface, &ifaceRep); err != nil {
+		t.Fatalf("B-44 failed: unmarshal real iface.json: %v", err)
+	}
+	if len(ifaceRep.Interfaces) == 0 {
+		t.Fatal("B-44 failed: expected interfaces in iface.json")
+	}
+
+	bundle := InputBundle{
+		SAST: &model.SASTReport{
+			Findings: []model.SASTFinding{
+				{
+					ID: "java-1", RuleID: "java-sqli-taint", Type: "VULNERABILITY", Severity: "HIGH",
+					Language: "java", File: "java/UserController.java", Line: 55, Function: "doGet", CWE: "CWE-89",
+					TaintPath: []model.TaintStep{{Line: 48, Code: `String target = request.getParameter("url");`, Kind: "source"}},
+				},
+				{
+					ID: "unk-cwe", RuleID: "custom-rand", Type: "VULNERABILITY", Severity: "MEDIUM",
+					Language: "python", File: "rand.py", Line: 10, Function: "gen", CWE: "CWE-338",
+				},
+			},
+		},
+		SBOM: &model.ScanReport{
+			Matches: []model.VulnMatch{
+				{PackageID: "pkg-a-1", PackageName: "foo", PackageVersion: "1.0.0", VulnID: "CVE-2025-1", Severity: "HIGH", CWE: model.FlexStringSlice{"CWE-79"}},
+				{PackageID: "pkg-a-2", PackageName: "foo", PackageVersion: "2.0.0", VulnID: "CVE-2025-1", Severity: "HIGH", CWE: model.FlexStringSlice{"CWE-79"}},
+			},
+		},
+		Iface: &ifaceRep,
+	}
+
+	scenarios, _ := Build(bundle, knowledge) // default BuildOptions{IncludeDrafts: false}
+	if len(scenarios) != 4 {
+		t.Fatalf("expected 4 scenarios, got %d", len(scenarios))
+	}
+
+	ids := map[string]bool{}
+	var gotJava, gotUnk, gotSCA bool
+	for _, sc := range scenarios {
+		if ids[sc.ID] {
+			t.Errorf("B-49 failed: duplicate scenario ID %s", sc.ID)
+		}
+		ids[sc.ID] = true
+
+		// B-51: drafts must be omitted by default
+		if sc.Penetration != nil && sc.Penetration.ProbeTemplate != "" {
+			t.Errorf("B-51 failed: ProbeTemplate should be omitted by default")
+		}
+		if sc.Fuzz != nil && (sc.Fuzz.HarnessDraft != "" || len(sc.Fuzz.Seeds) > 0) {
+			t.Errorf("B-51 failed: HarnessDraft and Seeds should be omitted by default")
+		}
+		// B-52: structured StepKey and Data
+		if len(sc.Steps) == 0 || sc.Steps[0].StepKey == "" || len(sc.Steps[0].Data) == 0 {
+			t.Errorf("B-52 failed: expected StepKey and Data on steps, got %+v", sc.Steps)
+		}
+
+		if sc.File == "java/UserController.java" {
+			gotJava = true
+			if sc.Environment.Framework == "django" {
+				t.Errorf("B-50 failed: Java request.getParameter misclassified as django")
+			}
+			if sc.LinkBasis != "same-file" || len(sc.InterfaceUIDs) == 0 {
+				t.Errorf("B-44/B-48 failed: expected same-file link to UserController iface, got basis=%s uids=%v", sc.LinkBasis, sc.InterfaceUIDs)
+			}
+		}
+		if sc.File == "rand.py" {
+			gotUnk = true
+			if sc.CWE != "CWE-338" || sc.MappedFrom != "CWE-20" {
+				t.Errorf("B-46 failed: expected CWE=CWE-338 MappedFrom=CWE-20, got CWE=%s MappedFrom=%s", sc.CWE, sc.MappedFrom)
+			}
+		}
+		if sc.SourceKind == "sca" {
+			gotSCA = true
+			if sc.LinkBasis != "none" || sc.Reachable {
+				t.Errorf("B-48 failed: unlinked SCA should have LinkBasis=none and Reachable=false, got basis=%s reachable=%v", sc.LinkBasis, sc.Reachable)
+			}
+		}
+	}
+	if !gotJava || !gotUnk || !gotSCA {
+		t.Errorf("missing scenario checks: java=%v unk=%v sca=%v", gotJava, gotUnk, gotSCA)
 	}
 }

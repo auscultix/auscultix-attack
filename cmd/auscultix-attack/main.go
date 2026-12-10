@@ -27,9 +27,10 @@ func main() {
 		sbomPath  string
 		ifacePath string
 		packDir   string
-		outSpec   string
-		gate      bool
-		showVer   bool
+		outSpec       string
+		gate          bool
+		showVer       bool
+		includeDrafts bool
 	)
 
 	fs := flag.NewFlagSet("auscultix-attack", flag.ContinueOnError)
@@ -40,6 +41,7 @@ func main() {
 	fs.StringVar(&outSpec, "o", "json", "output format: json, table, markdown (optional =filepath)")
 	fs.BoolVar(&gate, "quality-gate", false, "exit 1 if reachable CRITICAL scenario exists")
 	fs.BoolVar(&showVer, "version", false, "print version and exit")
+	fs.BoolVar(&includeDrafts, "include-drafts", false, "include probeTemplate, harnessDraft, and fuzz seeds")
 
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
@@ -88,7 +90,7 @@ func main() {
 	}
 
 	fmt.Fprintln(os.Stderr, "PROGRESS 50 공격 표면 및 CAPEC/ATT&CK 시나리오 생성 중")
-	scenarios, summary := scenario.Build(bundle, knowledge)
+	scenarios, summary := scenario.Build(bundle, knowledge, scenario.BuildOptions{IncludeDrafts: includeDrafts})
 
 	rep := model.Report{
 		Tool:        "auscultix-attack",

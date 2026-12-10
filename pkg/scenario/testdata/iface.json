@@ -1,0 +1,1913 @@
+{
+ "tool": "auscultix-iface",
+ "toolVersion": "0.1.0",
+ "contract": 1,
+ "createdAt": "2026-12-09T18:05:22+09:00",
+ "target": "C:/work/sast_fixtures",
+ "packs": {
+  "api": "2026.12.08.2"
+ },
+ "summary": {
+  "files": 7,
+  "languages": {
+   "C/C++": 2,
+   "Java": 1,
+   "JavaScript/TypeScript": 2,
+   "Python": 2
+  },
+  "by_kind": {
+   "http-server": 3,
+   "protocol": 1,
+   "http-client": 4,
+   "database": 1,
+   "process": 5,
+   "library": 1,
+   "config": 1,
+   "file": 3
+  },
+  "total": 19,
+  "external": 9,
+  "duration": 0.1,
+  "scope": [],
+  "excluded": 0,
+  "dataflow": {
+   "functions": 43,
+   "calls": 232,
+   "sinks": 5,
+   "config_keys": 0,
+   "duration": 0.0
+  },
+  "skipped_build": 0,
+  "skipped_tests": 0,
+  "flows": 10,
+  "flows_resolved": 3
+ },
+ "interfaces": [
+  {
+   "spec": {
+    "http": {
+     "routes": [
+      {
+       "method": "GET",
+       "path": "/find",
+       "line": 61
+      }
+     ]
+    }
+   },
+   "format": "API 1개",
+   "paths": [
+    "java/UserController.java"
+   ],
+   "spec_rows": [
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /find",
+     "loc": "java/UserController.java:61"
+    }
+   ],
+   "tests": [
+    "API 1개 각각에 대한 인증·권한 우회(토큰 없음/타 사용자) 시험",
+    "입력 필드 경계값·주입(SQL/명령/경로) 시험",
+    "허용되지 않은 메서드·과대 요청 본문·잘못된 Content-Type 처리",
+    "자체 서명 인증서로 접속이 허용되는지 확인"
+   ],
+   "headers": [],
+   "flows": [
+    {
+     "role": "url",
+     "role_label": "URL",
+     "expr": "target",
+     "sink": "URL u = new URL(target);",
+     "loc": "java/UserController.java:50",
+     "line": 50,
+     "func": "UserController::doGet",
+     "values": [
+      {
+       "value": null,
+       "text": "request.getParameter(\"url\")",
+       "kind": "unknown",
+       "kind_label": "미확정 식",
+       "source": "외부 함수 request.getParameter() 결과",
+       "chain": [
+        {
+         "loc": "java/UserController.java:48",
+         "expr": "String target = request.getParameter(\"url\");",
+         "note": "지역 변수 대입"
+        }
+       ]
+      }
+     ],
+     "resolved": false,
+     "hops": 1
+    }
+   ],
+   "uid": "IF-WEB-001",
+   "kind": "http-server",
+   "kind_label": "웹/API 서버 (HTTP 수신)",
+   "external": 1,
+   "name": "웹/API 서버 · UserController",
+   "subtypes": [
+    "API 엔드포인트"
+   ],
+   "direction": "수신 (서버)",
+   "language": "Java",
+   "path": "java/UserController.java",
+   "functions": [
+    "doGet"
+   ],
+   "params": {
+    "routes": [
+     "/find"
+    ],
+    "urls": [
+     "http://apache.org/xml/features/disallow-doctype-decl",
+     "jdbc:mysql://db/acme"
+    ],
+    "hosts": [
+     "apache.org",
+     "db"
+    ]
+   },
+   "notes": [
+    "IP/호스트 주소 하드코딩",
+    "인증서 검증 비활성화 코드 있음",
+    "평문 프로토콜 주소(http/ftp/telnet/ws) 사용"
+   ],
+   "tls": true,
+   "evidence": [
+    {
+     "path": "java/UserController.java",
+     "line": 16,
+     "code": "public class UserController extends HttpServlet {",
+     "sub": "API 엔드포인트",
+     "func": ""
+    },
+    {
+     "path": "java/UserController.java",
+     "line": 61,
+     "code": "@GetMapping(\"/find\")",
+     "sub": "API 엔드포인트",
+     "func": "doGet"
+    }
+   ],
+   "count": 2,
+   "priority": "높음",
+   "score": 10,
+   "fingerprint": "c0a2eb524f29376e"
+  },
+  {
+   "spec": {
+    "http": {
+     "routes": [
+      {
+       "method": "GET",
+       "path": "/patient",
+       "line": 11
+      },
+      {
+       "method": "GET",
+       "path": "/ping",
+       "line": 24
+      },
+      {
+       "method": "GET",
+       "path": "/file",
+       "line": 31
+      },
+      {
+       "method": "GET",
+       "path": "/hello",
+       "line": 40
+      },
+      {
+       "method": "POST",
+       "path": "/fetch",
+       "line": 47
+      },
+      {
+       "method": "GET",
+       "path": "/c",
+       "line": 111
+      }
+     ],
+     "calls": [
+      {
+       "method": "GET",
+       "target": "req.body.url",
+       "line": 49
+      }
+     ],
+     "auth": [
+      "API Key"
+     ],
+     "json_keys": [
+      "id",
+      "name",
+      "n",
+      "host",
+      "file",
+      "next",
+      "url",
+      "password",
+      "pattern"
+     ]
+    }
+   },
+   "format": "API 6개 · 호출 1곳",
+   "paths": [
+    "js/server.js"
+   ],
+   "spec_rows": [
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /patient",
+     "loc": "js/server.js:11"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /ping",
+     "loc": "js/server.js:24"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /file",
+     "loc": "js/server.js:31"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /hello",
+     "loc": "js/server.js:40"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "POST /fetch",
+     "loc": "js/server.js:47"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /c",
+     "loc": "js/server.js:111"
+    },
+    {
+     "item": "외부 호출",
+     "value": "GET req.body.url",
+     "loc": "js/server.js:49"
+    },
+    {
+     "item": "인증 방식(흔적)",
+     "value": "API Key",
+     "loc": ""
+    },
+    {
+     "item": "JSON/요청 필드",
+     "value": "id, name, n, host, file, next, url, password, pattern",
+     "loc": ""
+    }
+   ],
+   "tests": [
+    "API 6개 각각에 대한 인증·권한 우회(토큰 없음/타 사용자) 시험",
+    "입력 필드(id, name, n, host, file, next …) 경계값·주입(SQL/명령/경로) 시험",
+    "허용되지 않은 메서드·과대 요청 본문·잘못된 Content-Type 처리",
+    "자체 서명 인증서로 접속이 허용되는지 확인"
+   ],
+   "headers": [],
+   "flows": [
+    {
+     "role": "url",
+     "role_label": "URL",
+     "expr": "req.body.url",
+     "sink": "const r = await axios.get(req.body.url);",
+     "loc": "js/server.js:49",
+     "line": 49,
+     "func": "",
+     "values": [
+      {
+       "value": null,
+       "text": "req.body.url",
+       "kind": "unknown",
+       "kind_label": "미확정 식",
+       "source": "정의를 찾지 못함 (외부 라이브러리·런타임 값)",
+       "chain": []
+      }
+     ],
+     "resolved": false,
+     "hops": 0
+    }
+   ],
+   "uid": "IF-WEB-002",
+   "kind": "http-server",
+   "kind_label": "웹/API 서버 (HTTP 수신)",
+   "external": 1,
+   "name": "웹/API 서버 · server",
+   "subtypes": [
+    "API 엔드포인트"
+   ],
+   "direction": "수신 (서버)",
+   "language": "JavaScript/TypeScript",
+   "path": "js/server.js",
+   "functions": [
+    "run"
+   ],
+   "params": {
+    "routes": [
+     "/c",
+     "/fetch",
+     "/file",
+     "/hello",
+     "/patient",
+     "/ping"
+    ],
+    "urls": [
+     "https://api.example.com"
+    ],
+    "hosts": [
+     "api.example.com"
+    ]
+   },
+   "notes": [
+    "IP/호스트 주소 하드코딩",
+    "인증서 검증 비활성화 코드 있음"
+   ],
+   "tls": true,
+   "evidence": [
+    {
+     "path": "js/server.js",
+     "line": 9,
+     "code": "const app = express();",
+     "sub": "API 엔드포인트",
+     "func": ""
+    },
+    {
+     "path": "js/server.js",
+     "line": 11,
+     "code": "app.get('/patient', (req, res) => {",
+     "sub": "API 엔드포인트",
+     "func": ""
+    },
+    {
+     "path": "js/server.js",
+     "line": 24,
+     "code": "app.get('/ping', (req, res) => {",
+     "sub": "API 엔드포인트",
+     "func": ""
+    },
+    {
+     "path": "js/server.js",
+     "line": 31,
+     "code": "app.get('/file', (req, res) => {",
+     "sub": "API 엔드포인트",
+     "func": ""
+    },
+    {
+     "path": "js/server.js",
+     "line": 40,
+     "code": "app.get('/hello', (req, res) => {",
+     "sub": "API 엔드포인트",
+     "func": ""
+    },
+    {
+     "path": "js/server.js",
+     "line": 47,
+     "code": "app.post('/fetch', async (req, res) => {",
+     "sub": "API 엔드포인트",
+     "func": ""
+    },
+    {
+     "path": "js/server.js",
+     "line": 111,
+     "code": "app.get('/c', (req, res) => {",
+     "sub": "API 엔드포인트",
+     "func": "run"
+    }
+   ],
+   "count": 7,
+   "priority": "높음",
+   "score": 9,
+   "fingerprint": "c823cee1608f521f"
+  },
+  {
+   "spec": {
+    "http": {
+     "routes": [
+      {
+       "method": "GET",
+       "path": "/patient",
+       "line": 17
+      },
+      {
+       "method": "GET",
+       "path": "/ping",
+       "line": 37
+      },
+      {
+       "method": "GET",
+       "path": "/file",
+       "line": 47
+      },
+      {
+       "method": "GET",
+       "path": "/proxy",
+       "line": 54
+      },
+      {
+       "method": "GET",
+       "path": "/hello",
+       "line": 60
+      },
+      {
+       "method": "GET",
+       "path": "/greet",
+       "line": 67
+      },
+      {
+       "method": "GET",
+       "path": "/go",
+       "line": 73
+      },
+      {
+       "method": "GET",
+       "path": "/calc",
+       "line": 79
+      }
+     ],
+     "calls": [
+      {
+       "method": "GET",
+       "target": "request.args[\"url\"]",
+       "line": 57
+      }
+     ],
+     "json_keys": [
+      "url",
+      "expr",
+      "id",
+      "n",
+      "name",
+      "host",
+      "next",
+      "verify_signature"
+     ]
+    },
+    "encoding": [
+     "XML"
+    ]
+   },
+   "format": "XML · API 8개 · 호출 1곳",
+   "paths": [
+    "py/app.py"
+   ],
+   "spec_rows": [
+    {
+     "item": "메시지 형식",
+     "value": "XML",
+     "loc": ""
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /patient",
+     "loc": "py/app.py:17"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /ping",
+     "loc": "py/app.py:37"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /file",
+     "loc": "py/app.py:47"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /proxy",
+     "loc": "py/app.py:54"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /hello",
+     "loc": "py/app.py:60"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /greet",
+     "loc": "py/app.py:67"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /go",
+     "loc": "py/app.py:73"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /calc",
+     "loc": "py/app.py:79"
+    },
+    {
+     "item": "외부 호출",
+     "value": "GET request.args[\"url\"]",
+     "loc": "py/app.py:57"
+    },
+    {
+     "item": "JSON/요청 필드",
+     "value": "url, expr, id, n, name, host, next, verify_signature",
+     "loc": ""
+    }
+   ],
+   "tests": [
+    "API 8개 각각에 대한 인증·권한 우회(토큰 없음/타 사용자) 시험",
+    "입력 필드(url, expr, id, n, name, host …) 경계값·주입(SQL/명령/경로) 시험",
+    "허용되지 않은 메서드·과대 요청 본문·잘못된 Content-Type 처리"
+   ],
+   "headers": [],
+   "flows": [
+    {
+     "role": "host",
+     "role_label": "호스트/IP",
+     "expr": "\"0.0.0.0\"",
+     "sink": "app.run(host=\"0.0.0.0\", debug=True)",
+     "loc": "py/app.py:118",
+     "line": 118,
+     "func": "",
+     "values": [
+      {
+       "value": "0.0.0.0",
+       "text": "0.0.0.0",
+       "kind": "literal",
+       "kind_label": "코드 하드코딩",
+       "source": "",
+       "chain": []
+      }
+     ],
+     "resolved": true,
+     "hops": 0
+    },
+    {
+     "role": "url",
+     "role_label": "URL",
+     "expr": "request.args[\"url\"]",
+     "sink": "return requests.get(request.args[\"url\"]).text",
+     "loc": "py/app.py:57",
+     "line": 57,
+     "func": "proxy",
+     "values": [
+      {
+       "value": null,
+       "text": "request.args[\"url\"]",
+       "kind": "unknown",
+       "kind_label": "미확정 식",
+       "source": "배열/사전 원소",
+       "chain": []
+      }
+     ],
+     "resolved": false,
+     "hops": 0
+    }
+   ],
+   "uid": "IF-WEB-003",
+   "kind": "http-server",
+   "kind_label": "웹/API 서버 (HTTP 수신)",
+   "external": 1,
+   "name": "웹/API 서버 · app",
+   "subtypes": [
+    "API 엔드포인트"
+   ],
+   "direction": "수신 (서버)",
+   "language": "Python",
+   "path": "py/app.py",
+   "functions": [
+    "file",
+    "go",
+    "greet",
+    "hello",
+    "patient",
+    "ping",
+    "proxy",
+    "resp"
+   ],
+   "params": {
+    "routes": [
+     "/calc",
+     "/file",
+     "/go",
+     "/greet",
+     "/hello",
+     "/patient",
+     "/ping",
+     "/proxy"
+    ],
+    "hosts": [
+     "0.0.0.0"
+    ]
+   },
+   "notes": [
+    "모든 네트워크 주소에서 수신 (INADDR_ANY/0.0.0.0)",
+    "암호화(TLS) 사용 흔적 없음"
+   ],
+   "tls": false,
+   "evidence": [
+    {
+     "path": "py/app.py",
+     "line": 17,
+     "code": "@app.route(\"/patient\")",
+     "sub": "API 엔드포인트",
+     "func": ""
+    },
+    {
+     "path": "py/app.py",
+     "line": 37,
+     "code": "@app.route(\"/ping\")",
+     "sub": "API 엔드포인트",
+     "func": "patient"
+    },
+    {
+     "path": "py/app.py",
+     "line": 47,
+     "code": "@app.route(\"/file\")",
+     "sub": "API 엔드포인트",
+     "func": "ping"
+    },
+    {
+     "path": "py/app.py",
+     "line": 54,
+     "code": "@app.route(\"/proxy\")",
+     "sub": "API 엔드포인트",
+     "func": "file"
+    },
+    {
+     "path": "py/app.py",
+     "line": 60,
+     "code": "@app.route(\"/hello\")",
+     "sub": "API 엔드포인트",
+     "func": "proxy"
+    },
+    {
+     "path": "py/app.py",
+     "line": 67,
+     "code": "@app.route(\"/greet\")",
+     "sub": "API 엔드포인트",
+     "func": "hello"
+    },
+    {
+     "path": "py/app.py",
+     "line": 73,
+     "code": "@app.route(\"/go\")",
+     "sub": "API 엔드포인트",
+     "func": "greet"
+    },
+    {
+     "path": "py/app.py",
+     "line": 79,
+     "code": "@app.route(\"/calc\")",
+     "sub": "API 엔드포인트",
+     "func": "go"
+    },
+    {
+     "path": "py/app.py",
+     "line": 118,
+     "code": "app.run(host=\"0.0.0.0\", debug=True)",
+     "sub": "API 엔드포인트",
+     "func": "resp"
+    }
+   ],
+   "count": 9,
+   "priority": "높음",
+   "score": 10,
+   "fingerprint": "a6fd434a8147ed8a"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "c/win.cpp"
+   ],
+   "spec_rows": [],
+   "tests": [],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-PRT-001",
+   "kind": "protocol",
+   "kind_label": "의료·산업 프로토콜 (DICOM/HL7/Modbus 등)",
+   "external": 1,
+   "name": "의료·산업 프로토콜 · win",
+   "subtypes": [
+    "DICOM"
+   ],
+   "direction": "양방향",
+   "language": "C/C++",
+   "path": "c/win.cpp",
+   "functions": [
+    "win"
+   ],
+   "params": {},
+   "notes": [
+    "암호화(TLS) 사용 흔적 없음"
+   ],
+   "tls": false,
+   "evidence": [
+    {
+     "path": "c/win.cpp",
+     "line": 18,
+     "code": "HMODULE h = LoadLibrary(_T(\"dicomcodec.dll\"));",
+     "sub": "DICOM",
+     "func": "win"
+    }
+   ],
+   "count": 1,
+   "priority": "보통",
+   "score": 5,
+   "fingerprint": "386e7756e2dd49b8"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "c/sample.c"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "중간자(MITM) 프록시로 서버 인증서 검증 여부 확인",
+    "서버 응답 변조(비정상 JSON·과대 응답·오류 코드) 시 처리",
+    "자체 서명 인증서로 접속이 허용되는지 확인"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-HTTP-001",
+   "kind": "http-client",
+   "kind_label": "HTTP 클라이언트 (외부 서버 호출)",
+   "external": 1,
+   "name": "HTTP 클라이언트 · sample",
+   "subtypes": [
+    "HTTP 요청"
+   ],
+   "direction": "송신 (클라이언트)",
+   "language": "C/C++",
+   "path": "c/sample.c",
+   "functions": [
+    "crypto"
+   ],
+   "params": {},
+   "notes": [
+    "인증서 검증 비활성화 코드 있음"
+   ],
+   "tls": true,
+   "evidence": [
+    {
+     "path": "c/sample.c",
+     "line": 76,
+     "code": "curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L);",
+     "sub": "HTTP 요청",
+     "func": "crypto"
+    },
+    {
+     "path": "c/sample.c",
+     "line": 78,
+     "code": "curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);",
+     "sub": "HTTP 요청",
+     "func": "crypto"
+    }
+   ],
+   "count": 2,
+   "priority": "보통",
+   "score": 4,
+   "fingerprint": "e3edd8692a151ee3"
+  },
+  {
+   "spec": {
+    "http": {
+     "routes": [
+      {
+       "method": "GET",
+       "path": "/find",
+       "line": 61
+      }
+     ]
+    }
+   },
+   "format": "API 1개",
+   "paths": [
+    "java/UserController.java"
+   ],
+   "spec_rows": [
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /find",
+     "loc": "java/UserController.java:61"
+    }
+   ],
+   "tests": [
+    "중간자(MITM) 프록시로 서버 인증서 검증 여부 확인",
+    "서버 응답 변조(비정상 JSON·과대 응답·오류 코드) 시 처리",
+    "자체 서명 인증서로 접속이 허용되는지 확인"
+   ],
+   "headers": [],
+   "flows": [
+    {
+     "role": "url",
+     "role_label": "URL",
+     "expr": "target",
+     "sink": "URL u = new URL(target);",
+     "loc": "java/UserController.java:50",
+     "line": 50,
+     "func": "UserController::doGet",
+     "values": [
+      {
+       "value": null,
+       "text": "request.getParameter(\"url\")",
+       "kind": "unknown",
+       "kind_label": "미확정 식",
+       "source": "외부 함수 request.getParameter() 결과",
+       "chain": [
+        {
+         "loc": "java/UserController.java:48",
+         "expr": "String target = request.getParameter(\"url\");",
+         "note": "지역 변수 대입"
+        }
+       ]
+      }
+     ],
+     "resolved": false,
+     "hops": 1
+    }
+   ],
+   "uid": "IF-HTTP-002",
+   "kind": "http-client",
+   "kind_label": "HTTP 클라이언트 (외부 서버 호출)",
+   "external": 1,
+   "name": "HTTP 클라이언트 · UserController",
+   "subtypes": [
+    "HTTP 요청"
+   ],
+   "direction": "송신 (클라이언트)",
+   "language": "Java",
+   "path": "java/UserController.java",
+   "functions": [
+    "find"
+   ],
+   "params": {
+    "urls": [
+     "http://apache.org/xml/features/disallow-doctype-decl",
+     "jdbc:mysql://db/acme"
+    ],
+    "hosts": [
+     "apache.org",
+     "db"
+    ]
+   },
+   "notes": [
+    "IP/호스트 주소 하드코딩",
+    "인증서 검증 비활성화 코드 있음",
+    "평문 프로토콜 주소(http/ftp/telnet/ws) 사용"
+   ],
+   "tls": true,
+   "evidence": [
+    {
+     "path": "java/UserController.java",
+     "line": 136,
+     "code": "HttpsURLConnection.setDefaultHostnameVerifier((String h, SSLSession s) -> true);",
+     "sub": "HTTP 요청",
+     "func": "find"
+    }
+   ],
+   "count": 1,
+   "priority": "보통",
+   "score": 5,
+   "fingerprint": "48cf7dc2b082fa8c"
+  },
+  {
+   "spec": {
+    "http": {
+     "routes": [
+      {
+       "method": "GET",
+       "path": "/patient",
+       "line": 11
+      },
+      {
+       "method": "GET",
+       "path": "/ping",
+       "line": 24
+      },
+      {
+       "method": "GET",
+       "path": "/file",
+       "line": 31
+      },
+      {
+       "method": "GET",
+       "path": "/hello",
+       "line": 40
+      },
+      {
+       "method": "POST",
+       "path": "/fetch",
+       "line": 47
+      },
+      {
+       "method": "GET",
+       "path": "/c",
+       "line": 111
+      }
+     ],
+     "calls": [
+      {
+       "method": "GET",
+       "target": "req.body.url",
+       "line": 49
+      }
+     ],
+     "auth": [
+      "API Key"
+     ],
+     "json_keys": [
+      "id",
+      "name",
+      "n",
+      "host",
+      "file",
+      "next",
+      "url",
+      "password",
+      "pattern"
+     ]
+    }
+   },
+   "format": "API 6개 · 호출 1곳",
+   "paths": [
+    "js/server.js"
+   ],
+   "spec_rows": [
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /patient",
+     "loc": "js/server.js:11"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /ping",
+     "loc": "js/server.js:24"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /file",
+     "loc": "js/server.js:31"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /hello",
+     "loc": "js/server.js:40"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "POST /fetch",
+     "loc": "js/server.js:47"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /c",
+     "loc": "js/server.js:111"
+    },
+    {
+     "item": "외부 호출",
+     "value": "GET req.body.url",
+     "loc": "js/server.js:49"
+    },
+    {
+     "item": "인증 방식(흔적)",
+     "value": "API Key",
+     "loc": ""
+    },
+    {
+     "item": "JSON/요청 필드",
+     "value": "id, name, n, host, file, next, url, password, pattern",
+     "loc": ""
+    }
+   ],
+   "tests": [
+    "중간자(MITM) 프록시로 서버 인증서 검증 여부 확인",
+    "서버 응답 변조(비정상 JSON·과대 응답·오류 코드) 시 처리",
+    "자체 서명 인증서로 접속이 허용되는지 확인"
+   ],
+   "headers": [],
+   "flows": [
+    {
+     "role": "url",
+     "role_label": "URL",
+     "expr": "req.body.url",
+     "sink": "const r = await axios.get(req.body.url);",
+     "loc": "js/server.js:49",
+     "line": 49,
+     "func": "",
+     "values": [
+      {
+       "value": null,
+       "text": "req.body.url",
+       "kind": "unknown",
+       "kind_label": "미확정 식",
+       "source": "정의를 찾지 못함 (외부 라이브러리·런타임 값)",
+       "chain": []
+      }
+     ],
+     "resolved": false,
+     "hops": 0
+    }
+   ],
+   "uid": "IF-HTTP-003",
+   "kind": "http-client",
+   "kind_label": "HTTP 클라이언트 (외부 서버 호출)",
+   "external": 1,
+   "name": "HTTP 클라이언트 · server",
+   "subtypes": [
+    "HTTP 요청"
+   ],
+   "direction": "송신 (클라이언트)",
+   "language": "JavaScript/TypeScript",
+   "path": "js/server.js",
+   "functions": [],
+   "params": {
+    "urls": [
+     "https://api.example.com"
+    ],
+    "hosts": [
+     "api.example.com"
+    ]
+   },
+   "notes": [
+    "IP/호스트 주소 하드코딩",
+    "인증서 검증 비활성화 코드 있음"
+   ],
+   "tls": true,
+   "evidence": [
+    {
+     "path": "js/server.js",
+     "line": 49,
+     "code": "const r = await axios.get(req.body.url);",
+     "sub": "HTTP 요청",
+     "func": ""
+    }
+   ],
+   "count": 1,
+   "priority": "보통",
+   "score": 4,
+   "fingerprint": "b5d3972609d76075"
+  },
+  {
+   "spec": {
+    "http": {
+     "routes": [
+      {
+       "method": "GET",
+       "path": "/patient",
+       "line": 17
+      },
+      {
+       "method": "GET",
+       "path": "/ping",
+       "line": 37
+      },
+      {
+       "method": "GET",
+       "path": "/file",
+       "line": 47
+      },
+      {
+       "method": "GET",
+       "path": "/proxy",
+       "line": 54
+      },
+      {
+       "method": "GET",
+       "path": "/hello",
+       "line": 60
+      },
+      {
+       "method": "GET",
+       "path": "/greet",
+       "line": 67
+      },
+      {
+       "method": "GET",
+       "path": "/go",
+       "line": 73
+      },
+      {
+       "method": "GET",
+       "path": "/calc",
+       "line": 79
+      }
+     ],
+     "calls": [
+      {
+       "method": "GET",
+       "target": "request.args[\"url\"]",
+       "line": 57
+      }
+     ],
+     "json_keys": [
+      "url",
+      "expr",
+      "id",
+      "n",
+      "name",
+      "host",
+      "next",
+      "verify_signature"
+     ]
+    },
+    "encoding": [
+     "XML"
+    ]
+   },
+   "format": "XML · API 8개 · 호출 1곳",
+   "paths": [
+    "py/app.py"
+   ],
+   "spec_rows": [
+    {
+     "item": "메시지 형식",
+     "value": "XML",
+     "loc": ""
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /patient",
+     "loc": "py/app.py:17"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /ping",
+     "loc": "py/app.py:37"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /file",
+     "loc": "py/app.py:47"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /proxy",
+     "loc": "py/app.py:54"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /hello",
+     "loc": "py/app.py:60"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /greet",
+     "loc": "py/app.py:67"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /go",
+     "loc": "py/app.py:73"
+    },
+    {
+     "item": "API 엔드포인트",
+     "value": "GET /calc",
+     "loc": "py/app.py:79"
+    },
+    {
+     "item": "외부 호출",
+     "value": "GET request.args[\"url\"]",
+     "loc": "py/app.py:57"
+    },
+    {
+     "item": "JSON/요청 필드",
+     "value": "url, expr, id, n, name, host, next, verify_signature",
+     "loc": ""
+    }
+   ],
+   "tests": [
+    "중간자(MITM) 프록시로 서버 인증서 검증 여부 확인",
+    "서버 응답 변조(비정상 JSON·과대 응답·오류 코드) 시 처리"
+   ],
+   "headers": [],
+   "flows": [
+    {
+     "role": "host",
+     "role_label": "호스트/IP",
+     "expr": "\"0.0.0.0\"",
+     "sink": "app.run(host=\"0.0.0.0\", debug=True)",
+     "loc": "py/app.py:118",
+     "line": 118,
+     "func": "",
+     "values": [
+      {
+       "value": "0.0.0.0",
+       "text": "0.0.0.0",
+       "kind": "literal",
+       "kind_label": "코드 하드코딩",
+       "source": "",
+       "chain": []
+      }
+     ],
+     "resolved": true,
+     "hops": 0
+    },
+    {
+     "role": "url",
+     "role_label": "URL",
+     "expr": "request.args[\"url\"]",
+     "sink": "return requests.get(request.args[\"url\"]).text",
+     "loc": "py/app.py:57",
+     "line": 57,
+     "func": "proxy",
+     "values": [
+      {
+       "value": null,
+       "text": "request.args[\"url\"]",
+       "kind": "unknown",
+       "kind_label": "미확정 식",
+       "source": "배열/사전 원소",
+       "chain": []
+      }
+     ],
+     "resolved": false,
+     "hops": 0
+    }
+   ],
+   "uid": "IF-HTTP-004",
+   "kind": "http-client",
+   "kind_label": "HTTP 클라이언트 (외부 서버 호출)",
+   "external": 1,
+   "name": "HTTP 클라이언트 · app",
+   "subtypes": [
+    "HTTP 요청"
+   ],
+   "direction": "송신 (클라이언트)",
+   "language": "Python",
+   "path": "py/app.py",
+   "functions": [
+    "proxy"
+   ],
+   "params": {
+    "hosts": [
+     "0.0.0.0"
+    ]
+   },
+   "notes": [
+    "암호화(TLS) 사용 흔적 없음"
+   ],
+   "tls": false,
+   "evidence": [
+    {
+     "path": "py/app.py",
+     "line": 57,
+     "code": "return requests.get(request.args[\"url\"]).text",
+     "sub": "HTTP 요청",
+     "func": "proxy"
+    }
+   ],
+   "count": 1,
+   "priority": "보통",
+   "score": 4,
+   "fingerprint": "480b845d37d8f00f"
+  },
+  {
+   "spec": {
+    "db_tables": [
+     "patient",
+     "users"
+    ],
+    "db_params": "매개변수화 쿼리 사용 흔적"
+   },
+   "format": "",
+   "paths": [
+    "java/UserController.java"
+   ],
+   "spec_rows": [
+    {
+     "item": "DB 테이블",
+     "value": "patient, users",
+     "loc": ""
+    },
+    {
+     "item": "쿼리 방식",
+     "value": "매개변수화 쿼리 사용 흔적",
+     "loc": ""
+    }
+   ],
+   "tests": [
+    "DB 계정 권한 최소화·연결 문자열 저장 위치(평문 여부) 확인",
+    "자체 서명 인증서로 접속이 허용되는지 확인"
+   ],
+   "headers": [],
+   "flows": [
+    {
+     "role": "db",
+     "role_label": "DB 연결",
+     "expr": "\"jdbc:mysql://db/acme\"",
+     "sink": "Connection c = DriverManager.getConnection(\"jdbc:mysql://db/acme\", \"root\", \"rootpw\");",
+     "loc": "java/UserController.java:97",
+     "line": 97,
+     "func": "UserController::crypto",
+     "values": [
+      {
+       "value": "jdbc:mysql://db/acme",
+       "text": "jdbc:mysql://db/acme",
+       "kind": "literal",
+       "kind_label": "코드 하드코딩",
+       "source": "",
+       "chain": []
+      }
+     ],
+     "resolved": true,
+     "hops": 0
+    },
+    {
+     "role": "url",
+     "role_label": "URL",
+     "expr": "target",
+     "sink": "URL u = new URL(target);",
+     "loc": "java/UserController.java:50",
+     "line": 50,
+     "func": "UserController::doGet",
+     "values": [
+      {
+       "value": null,
+       "text": "request.getParameter(\"url\")",
+       "kind": "unknown",
+       "kind_label": "미확정 식",
+       "source": "외부 함수 request.getParameter() 결과",
+       "chain": [
+        {
+         "loc": "java/UserController.java:48",
+         "expr": "String target = request.getParameter(\"url\");",
+         "note": "지역 변수 대입"
+        }
+       ]
+      }
+     ],
+     "resolved": false,
+     "hops": 1
+    }
+   ],
+   "uid": "IF-DB-001",
+   "kind": "database",
+   "kind_label": "데이터베이스 연결",
+   "external": 1,
+   "name": "데이터베이스 연결 · UserController",
+   "subtypes": [
+    "DB 연결"
+   ],
+   "direction": "송신 (클라이언트)",
+   "language": "Java",
+   "path": "java/UserController.java",
+   "functions": [
+    "find"
+   ],
+   "params": {
+    "urls": [
+     "http://apache.org/xml/features/disallow-doctype-decl",
+     "jdbc:mysql://db/acme"
+    ],
+    "hosts": [
+     "apache.org",
+     "db"
+    ]
+   },
+   "notes": [
+    "IP/호스트 주소 하드코딩",
+    "인증서 검증 비활성화 코드 있음",
+    "평문 프로토콜 주소(http/ftp/telnet/ws) 사용"
+   ],
+   "tls": true,
+   "evidence": [
+    {
+     "path": "java/UserController.java",
+     "line": 97,
+     "code": "Connection c = DriverManager.getConnection(\"jdbc:mysql://db/acme\", \"root\", \"rootpw\");",
+     "sub": "DB 연결",
+     "func": "find"
+    },
+    {
+     "path": "java/UserController.java",
+     "line": 165,
+     "code": "void setup(DataSource ds) {",
+     "sub": "DB 연결",
+     "func": "find"
+    }
+   ],
+   "count": 2,
+   "priority": "보통",
+   "score": 5,
+   "fingerprint": "b9b39245d4103fae"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "c/sample.c"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "실행 경로·인자에 외부 입력이 섞이는지 — 명령/인자 삽입 시험"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-PROC-001",
+   "kind": "process",
+   "kind_label": "외부 프로그램 실행",
+   "external": 0,
+   "name": "외부 프로그램 실행 · sample",
+   "subtypes": [
+    "외부 프로그램 실행"
+   ],
+   "direction": "출력",
+   "language": "C/C++",
+   "path": "c/sample.c",
+   "functions": [
+    "run"
+   ],
+   "params": {},
+   "notes": [
+    "변수로 만든 명령 실행 — 명령 삽입 검토"
+   ],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "c/sample.c",
+     "line": 49,
+     "code": "system(cmd);",
+     "sub": "외부 프로그램 실행",
+     "func": "run"
+    },
+    {
+     "path": "c/sample.c",
+     "line": 51,
+     "code": "system(\"ls -l\");",
+     "sub": "외부 프로그램 실행",
+     "func": "run"
+    },
+    {
+     "path": "c/sample.c",
+     "line": 53,
+     "code": "FILE *p = popen(cmd, \"r\");",
+     "sub": "외부 프로그램 실행",
+     "func": "run"
+    }
+   ],
+   "count": 3,
+   "priority": "낮음",
+   "score": 3,
+   "fingerprint": "48b9b2fea0b40c19"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "c/win.cpp"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "실행 경로·인자에 외부 입력이 섞이는지 — 명령/인자 삽입 시험"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-PROC-002",
+   "kind": "process",
+   "kind_label": "외부 프로그램 실행",
+   "external": 0,
+   "name": "외부 프로그램 실행 · win",
+   "subtypes": [
+    "외부 프로그램 실행"
+   ],
+   "direction": "출력",
+   "language": "C/C++",
+   "path": "c/win.cpp",
+   "functions": [
+    "win"
+   ],
+   "params": {
+    "programs": [
+     "C:\\Program Files\\Acme\\codec.dll",
+     "C:\\Windows\\System32\\cmd.exe",
+     "dicomcodec.dll"
+    ]
+   },
+   "notes": [
+    "변수로 만든 명령 실행 — 명령 삽입 검토"
+   ],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "c/win.cpp",
+     "line": 14,
+     "code": "CreateProcess(NULL, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);",
+     "sub": "외부 프로그램 실행",
+     "func": "win"
+    },
+    {
+     "path": "c/win.cpp",
+     "line": 16,
+     "code": "CreateProcess(L\"C:\\\\Windows\\\\System32\\\\cmd.exe\", cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);",
+     "sub": "외부 프로그램 실행",
+     "func": "win"
+    },
+    {
+     "path": "c/win.cpp",
+     "line": 26,
+     "code": "WinExec(cmdline, SW_HIDE);",
+     "sub": "외부 프로그램 실행",
+     "func": "win"
+    }
+   ],
+   "count": 3,
+   "priority": "낮음",
+   "score": 3,
+   "fingerprint": "8edc94430e5e180e"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "java/UserController.java"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "실행 경로·인자에 외부 입력이 섞이는지 — 명령/인자 삽입 시험"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-PROC-003",
+   "kind": "process",
+   "kind_label": "외부 프로그램 실행",
+   "external": 0,
+   "name": "외부 프로그램 실행 · UserController",
+   "subtypes": [
+    "외부 프로그램 실행"
+   ],
+   "direction": "출력",
+   "language": "Java",
+   "path": "java/UserController.java",
+   "functions": [
+    "doGet"
+   ],
+   "params": {},
+   "notes": [],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "java/UserController.java",
+     "line": 36,
+     "code": "Runtime.getRuntime().exec(\"ping \" + cmd);",
+     "sub": "외부 프로그램 실행",
+     "func": "doGet"
+    },
+    {
+     "path": "java/UserController.java",
+     "line": 38,
+     "code": "Runtime.getRuntime().exec(\"ls\");",
+     "sub": "외부 프로그램 실행",
+     "func": "doGet"
+    }
+   ],
+   "count": 2,
+   "priority": "낮음",
+   "score": 2,
+   "fingerprint": "3050ade317a7f5ff"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "js/server.js"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "실행 경로·인자에 외부 입력이 섞이는지 — 명령/인자 삽입 시험"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-PROC-004",
+   "kind": "process",
+   "kind_label": "외부 프로그램 실행",
+   "external": 0,
+   "name": "외부 프로그램 실행 · server",
+   "subtypes": [
+    "외부 프로그램 실행"
+   ],
+   "direction": "출력",
+   "language": "JavaScript/TypeScript",
+   "path": "js/server.js",
+   "functions": [],
+   "params": {
+    "programs": [
+     "https://api.example.com"
+    ]
+   },
+   "notes": [],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "js/server.js",
+     "line": 5,
+     "code": "const cp = require('child_process');",
+     "sub": "외부 프로그램 실행",
+     "func": ""
+    }
+   ],
+   "count": 1,
+   "priority": "낮음",
+   "score": 2,
+   "fingerprint": "9a42bca4acbedf11"
+  },
+  {
+   "spec": {
+    "encoding": [
+     "XML"
+    ]
+   },
+   "format": "XML",
+   "paths": [
+    "py/app.py"
+   ],
+   "spec_rows": [
+    {
+     "item": "메시지 형식",
+     "value": "XML",
+     "loc": ""
+    }
+   ],
+   "tests": [
+    "실행 경로·인자에 외부 입력이 섞이는지 — 명령/인자 삽입 시험"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-PROC-005",
+   "kind": "process",
+   "kind_label": "외부 프로그램 실행",
+   "external": 0,
+   "name": "외부 프로그램 실행 · app",
+   "subtypes": [
+    "외부 프로그램 실행"
+   ],
+   "direction": "출력",
+   "language": "Python",
+   "path": "py/app.py",
+   "functions": [
+    "ping"
+   ],
+   "params": {},
+   "notes": [],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "py/app.py",
+     "line": 41,
+     "code": "os.system(\"ping -c 1 \" + host)",
+     "sub": "외부 프로그램 실행",
+     "func": "ping"
+    },
+    {
+     "path": "py/app.py",
+     "line": 43,
+     "code": "subprocess.call(\"nslookup \" + host, shell=True)",
+     "sub": "외부 프로그램 실행",
+     "func": "ping"
+    }
+   ],
+   "count": 2,
+   "priority": "낮음",
+   "score": 2,
+   "fingerprint": "4f8a56578ff18245"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "c/win.cpp"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "DLL 검색 경로(현재 폴더·PATH)에 동일 이름 DLL 배치 시 로드 여부"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-LIB-001",
+   "kind": "library",
+   "kind_label": "동적 라이브러리 로드",
+   "external": 0,
+   "name": "동적 라이브러리 로드 · win",
+   "subtypes": [
+    "동적 라이브러리 로드"
+   ],
+   "direction": "입력",
+   "language": "C/C++",
+   "path": "c/win.cpp",
+   "functions": [
+    "win"
+   ],
+   "params": {
+    "programs": [
+     "C:\\Program Files\\Acme\\codec.dll",
+     "C:\\Windows\\System32\\cmd.exe",
+     "dicomcodec.dll"
+    ]
+   },
+   "notes": [
+    "전체 경로 없이 DLL 로드 (DLL 검색 경로 조작 위험)"
+   ],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "c/win.cpp",
+     "line": 18,
+     "code": "HMODULE h = LoadLibrary(_T(\"dicomcodec.dll\"));",
+     "sub": "동적 라이브러리 로드",
+     "func": "win"
+    },
+    {
+     "path": "c/win.cpp",
+     "line": 20,
+     "code": "HMODULE h2 = LoadLibraryW(L\"C:\\\\Program Files\\\\Acme\\\\codec.dll\");",
+     "sub": "동적 라이브러리 로드",
+     "func": "win"
+    }
+   ],
+   "count": 2,
+   "priority": "낮음",
+   "score": 2,
+   "fingerprint": "d956bc25f9fbdc5e"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "js/server.js"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "입력 파일/설정 값 변조(형식 오류·과대 크기·경로 조작) 시 처리와 무결성 검증 여부"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-CFG-001",
+   "kind": "config",
+   "kind_label": "설정·레지스트리·환경 변수",
+   "external": 0,
+   "name": "설정·레지스트리·환경 변수 · server",
+   "subtypes": [
+    "설정/환경 변수"
+   ],
+   "direction": "입력",
+   "language": "JavaScript/TypeScript",
+   "path": "js/server.js",
+   "functions": [
+    "run"
+   ],
+   "params": {},
+   "notes": [],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "js/server.js",
+     "line": 109,
+     "code": "process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';",
+     "sub": "설정/환경 변수",
+     "func": "run"
+    }
+   ],
+   "count": 1,
+   "priority": "낮음",
+   "score": 1,
+   "fingerprint": "ae2c9412ff6c770a"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "c/sample.c"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "입력 파일/설정 값 변조(형식 오류·과대 크기·경로 조작) 시 처리와 무결성 검증 여부"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-FILE-001",
+   "kind": "file",
+   "kind_label": "파일 입출력",
+   "external": 0,
+   "name": "파일 입출력 · sample",
+   "subtypes": [
+    "파일 입출력"
+   ],
+   "direction": "입출력",
+   "language": "C/C++",
+   "path": "c/sample.c",
+   "functions": [
+    "files"
+   ],
+   "params": {},
+   "notes": [],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "c/sample.c",
+     "line": 102,
+     "code": "FILE *f = fopen(path, \"w\");",
+     "sub": "파일 입출력",
+     "func": "files"
+    }
+   ],
+   "count": 1,
+   "priority": "낮음",
+   "score": 1,
+   "fingerprint": "7604b87223319953"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "java/UserController.java"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "입력 파일/설정 값 변조(형식 오류·과대 크기·경로 조작) 시 처리와 무결성 검증 여부"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-FILE-002",
+   "kind": "file",
+   "kind_label": "파일 입출력",
+   "external": 0,
+   "name": "파일 입출력 · UserController",
+   "subtypes": [
+    "파일 입출력"
+   ],
+   "direction": "입출력",
+   "language": "Java",
+   "path": "java/UserController.java",
+   "functions": [
+    "doGet"
+   ],
+   "params": {},
+   "notes": [],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "java/UserController.java",
+     "line": 32,
+     "code": "FileInputStream in = new FileInputStream(\"/data/reports/\" + file);",
+     "sub": "파일 입출력",
+     "func": "doGet"
+    }
+   ],
+   "count": 1,
+   "priority": "낮음",
+   "score": 1,
+   "fingerprint": "e90b1234b11050ac"
+  },
+  {
+   "spec": {},
+   "format": "",
+   "paths": [
+    "js/server.js"
+   ],
+   "spec_rows": [],
+   "tests": [
+    "입력 파일/설정 값 변조(형식 오류·과대 크기·경로 조작) 시 처리와 무결성 검증 여부"
+   ],
+   "headers": [],
+   "flows": [],
+   "uid": "IF-FILE-003",
+   "kind": "file",
+   "kind_label": "파일 입출력",
+   "external": 0,
+   "name": "파일 입출력 · server",
+   "subtypes": [
+    "파일 입출력"
+   ],
+   "direction": "입출력",
+   "language": "JavaScript/TypeScript",
+   "path": "js/server.js",
+   "functions": [],
+   "params": {},
+   "notes": [],
+   "tls": null,
+   "evidence": [
+    {
+     "path": "js/server.js",
+     "line": 33,
+     "code": "fs.readFile('/data/' + req.query.name, (e, d) => res.end(d));",
+     "sub": "파일 입출력",
+     "func": ""
+    },
+    {
+     "path": "js/server.js",
+     "line": 35,
+     "code": "fs.readFile('/data/' + path.basename(req.query.name), (e, d) => res.end(d));",
+     "sub": "파일 입출력",
+     "func": ""
+    }
+   ],
+   "count": 2,
+   "priority": "낮음",
+   "score": 1,
+   "fingerprint": "0a097b0b2629e5c4"
+  }
+ ]
+}

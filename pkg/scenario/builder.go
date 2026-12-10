@@ -16,7 +16,15 @@ type InputBundle struct {
 	Iface *model.IfaceReport
 }
 
-func Build(bundle InputBundle, knowledge *kb.KnowledgeBase) ([]model.AttackScenario, model.Summary) {
+type BuildOptions struct {
+	IncludeDrafts bool
+}
+
+func Build(bundle InputBundle, knowledge *kb.KnowledgeBase, opts ...BuildOptions) ([]model.AttackScenario, model.Summary) {
+	var opt BuildOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	var ifaces []model.InterfaceItem
 	if bundle.Iface != nil {
 		ifaces = bundle.Iface.Interfaces
@@ -30,17 +38,17 @@ func Build(bundle InputBundle, knowledge *kb.KnowledgeBase) ([]model.AttackScena
 				continue
 			}
 			entry := knowledge.Lookup(f.CWE, f.RuleID, "")
-			matchedIfaces := matchInterfacesForSAST(f, ifaces)
-			sc := buildSASTScenario(f, entry, matchedIfaces)
+			matchedIfaces, linkBasis := matchInterfacesForSAST(f, ifaces)
+			sc := buildSASTScenario(f, entry, matchedIfaces, linkBasis, opt)
 			scenarios = append(scenarios, sc)
 		}
 	}
 
 	if bundle.SBOM != nil {
 		for _, m := range bundle.SBOM.Matches {
-			entry := knowledge.Lookup(m.CWE, "", m.VulnID)
-			matchedIfaces := matchInterfacesForSCA(m, ifaces)
-			sc := buildSCAScenario(m, entry, matchedIfaces)
+			entry := knowledge.Lookup(m.CWE.First(), "", m.VulnID)
+			matchedIfaces, linkBasis := matchInterfacesForSCA(m, ifaces)
+			sc := buildSCAScenario(m, entry, matchedIfaces, linkBasis, opt)
 			scenarios = append(scenarios, sc)
 		}
 	}
@@ -77,14 +85,32 @@ func isNonSecuritySmell(f model.SASTFinding) bool {
 	return false
 }
 
-func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) []model.InterfaceItem {
-	var exactFileMatches, fallback []model.InterfaceItem
+func ifacePaths(it model.InterfaceItem) []string {
+	var out []string
+	if it.File != "" {
+		out = append(out, it.File)
+	}
+	if it.Path != "" {
+		out = append(out, it.Path)
+	}
+	out = append(out, it.Paths...)
+	return out
+}
+
+func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) ([]model.InterfaceItem, string) {
+	var sameFileMatches, dataflowMatches []model.InterfaceItem
 	fSlash := filepath.ToSlash(strings.ToLower(f.File))
 	for _, it := range ifaces {
-		iFile := filepath.ToSlash(strings.ToLower(it.File))
-		sameFile := iFile != "" && (iFile == fSlash || strings.HasSuffix(fSlash, "/"+iFile) || strings.HasSuffix(iFile, "/"+fSlash))
-		if sameFile {
-			exactFileMatches = append(exactFileMatches, it)
+		matchedFile := false
+		for _, p := range ifacePaths(it) {
+			iFile := filepath.ToSlash(strings.ToLower(p))
+			if iFile != "" && (iFile == fSlash || strings.HasSuffix(fSlash, "/"+iFile) || strings.HasSuffix(iFile, "/"+fSlash)) {
+				matchedFile = true
+				break
+			}
+		}
+		if matchedFile {
+			sameFileMatches = append(sameFileMatches, it)
 			continue
 		}
 		isServer := strings.Contains(strings.ToLower(it.Kind), "server") || strings.Contains(it.Direction, "수신") || strings.Contains(it.Direction, "서버")
@@ -92,29 +118,48 @@ func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) [
 		hasFrame := it.Spec != nil && it.Spec.Frame != nil
 		taintFromReq := len(f.TaintPath) > 0 && (strings.Contains(f.TaintPath[0].Code, "req.") || strings.Contains(f.TaintPath[0].Code, "request.") || strings.Contains(f.TaintPath[0].Code, "getParameter"))
 		if (hasRoutes && taintFromReq && isServer) || (hasFrame && (f.Language == "c" || f.Language == "cpp")) {
-			fallback = append(fallback, it)
+			dataflowMatches = append(dataflowMatches, it)
 		}
 	}
-	if len(exactFileMatches) > 0 {
-		return exactFileMatches
+	if len(sameFileMatches) > 0 {
+		return sameFileMatches, "same-file"
 	}
-	return fallback
+	if len(dataflowMatches) > 0 {
+		return dataflowMatches, "dataflow"
+	}
+	return nil, "none"
 }
 
-func matchInterfacesForSCA(m model.VulnMatch, ifaces []model.InterfaceItem) []model.InterfaceItem {
+func matchInterfacesForSCA(m model.VulnMatch, ifaces []model.InterfaceItem) ([]model.InterfaceItem, string) {
 	var out []model.InterfaceItem
-	pkgLow := strings.ToLower(m.PackageName)
+	pkgLow := strings.ToLower(strings.TrimSpace(m.PackageName))
+	if pkgLow == "" {
+		return nil, "none"
+	}
 	for _, it := range ifaces {
-		isServer := strings.Contains(strings.ToLower(it.Kind), "server") || strings.Contains(it.Direction, "수신") || strings.Contains(it.Direction, "서버")
-		nameLow := strings.ToLower(it.Name + " " + it.Protocol)
-		if isServer || (pkgLow != "" && strings.Contains(nameLow, pkgLow)) {
+		nameLow := strings.ToLower(it.Name + " " + it.Protocol + " " + strings.Join(it.Subtypes, " "))
+		if strings.Contains(nameLow, pkgLow) {
 			out = append(out, it)
 		}
 	}
-	return out
+	if len(out) > 0 {
+		return out, "name"
+	}
+	return nil, "none"
 }
 
-func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem) model.AttackScenario {
+func resolveCWEFields(origCWE, kbCWE string) (cwe, mappedFrom string) {
+	norm := kb.NormalizeCWE(origCWE)
+	if norm == "" {
+		return kbCWE, ""
+	}
+	if norm != kbCWE {
+		return norm, kbCWE
+	}
+	return norm, ""
+}
+
+func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
 	env := inferSASTEnvironment(f, ifaces)
 	reachable := len(ifaces) > 0 || len(f.TaintPath) > 0
 	score := baseSeverityScore(f.Severity)
@@ -137,21 +182,24 @@ func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []mo
 		entryLabel = strings.TrimSpace(f.TaintPath[0].Code)
 	}
 
+	cweOut, mappedFrom := resolveCWEFields(f.CWE, entry.CWE)
 	steps := buildSteps(entryLabel, fmt.Sprintf("%s:%d (%s)", f.File, f.Line, f.Function), entry, f.TaintPath, env)
 
 	sc := model.AttackScenario{
-		ID:            fmt.Sprintf("SCN-SAST-%s-%s-%d", sanitizeID(f.RuleID), sanitizeID(filepath.Base(f.File)), f.Line),
+		ID:            fmt.Sprintf("SCN-SAST-%s-%s-L%d", sanitizeID(f.RuleID), sanitizeID(filepath.ToSlash(f.File)), f.Line),
 		Category:      entry.Category,
-		Title:         fmt.Sprintf("[%s] %s (%s:%d)", entry.CWE, entry.Name, filepath.Base(f.File), f.Line),
+		Title:         fmt.Sprintf("[%s] %s (%s:%d)", cweOut, entry.Name, filepath.Base(f.File), f.Line),
 		Priority:      scoreToPriority(score),
 		Score:         score,
 		SourceKind:    "sast",
 		SourceID:      f.RuleID,
-		CWE:           entry.CWE,
+		CWE:           cweOut,
+		MappedFrom:    mappedFrom,
 		File:          f.File,
 		Line:          f.Line,
 		Function:      f.Function,
 		InterfaceUIDs: uids,
+		LinkBasis:     linkBasis,
 		Reachable:     reachable,
 		Environment:   env,
 		CAPEC:         entry.CAPEC,
@@ -161,10 +209,10 @@ func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []mo
 	}
 
 	if entry.Category == "penetration" || entry.Category == "combined" {
-		sc.Penetration = buildPenetrationSpec(entryLabel, entry, ifaces, env)
+		sc.Penetration = buildPenetrationSpec(entryLabel, entry, ifaces, env, opt)
 	}
 	if entry.Category == "fuzz" || entry.Category == "combined" || hasFrameInterface(ifaces) || env.Protocol != "" && env.Protocol != "http" && env.Protocol != "https" {
-		sc.Fuzz = buildFuzzSpec(entry, ifaces, env)
+		sc.Fuzz = buildFuzzSpec(entry, ifaces, env, opt)
 		if sc.Category == "penetration" {
 			sc.Category = "combined"
 		}
@@ -172,7 +220,7 @@ func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []mo
 	return sc
 }
 
-func buildSCAScenario(m model.VulnMatch, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem) model.AttackScenario {
+func buildSCAScenario(m model.VulnMatch, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
 	env := inferSCAEnvironment(m, ifaces)
 	reachable := len(ifaces) > 0
 	score := baseSeverityScore(m.Severity)
@@ -199,18 +247,21 @@ func buildSCAScenario(m model.VulnMatch, entry kb.KnowledgeEntry, ifaces []model
 		entryLabel = describeInterfaceEntry(ifaces[0])
 	}
 
+	cweOut, mappedFrom := resolveCWEFields(m.CWE.First(), entry.CWE)
 	steps := buildSteps(entryLabel, fmt.Sprintf("%s@%s (%s)", m.PackageName, m.PackageVersion, m.VulnID), entry, nil, env)
 
 	sc := model.AttackScenario{
-		ID:            fmt.Sprintf("SCN-SCA-%s-%s", sanitizeID(m.VulnID), sanitizeID(m.PackageName)),
+		ID:            fmt.Sprintf("SCN-SCA-%s-%s-%s-%s", sanitizeID(m.VulnID), sanitizeID(m.PackageName), sanitizeID(m.PackageVersion), sanitizeID(m.PackageID)),
 		Category:      entry.Category,
 		Title:         fmt.Sprintf("[%s] %s in %s@%s", m.VulnID, entry.Name, m.PackageName, m.PackageVersion),
 		Priority:      scoreToPriority(score),
 		Score:         score,
 		SourceKind:    "sca",
 		SourceID:      m.VulnID,
-		CWE:           entry.CWE,
+		CWE:           cweOut,
+		MappedFrom:    mappedFrom,
 		InterfaceUIDs: uids,
+		LinkBasis:     linkBasis,
 		Reachable:     reachable,
 		Environment:   env,
 		CAPEC:         entry.CAPEC,
@@ -220,21 +271,25 @@ func buildSCAScenario(m model.VulnMatch, entry kb.KnowledgeEntry, ifaces []model
 	}
 
 	if entry.Category == "penetration" || entry.Category == "combined" {
-		sc.Penetration = buildPenetrationSpec(entryLabel, entry, ifaces, env)
+		sc.Penetration = buildPenetrationSpec(entryLabel, entry, ifaces, env, opt)
 	}
 	if entry.Category == "fuzz" || entry.Category == "combined" || hasFrameInterface(ifaces) {
-		sc.Fuzz = buildFuzzSpec(entry, ifaces, env)
+		sc.Fuzz = buildFuzzSpec(entry, ifaces, env, opt)
 	}
 	return sc
 }
 
 func buildSteps(entryLabel, targetLabel string, entry kb.KnowledgeEntry, taintPath []model.TaintStep, env *model.EnvironmentContext) []model.ScenarioStep {
+	capecID := entry.CWE
 	capecStr := entry.CWE
 	if len(entry.CAPEC) > 0 {
+		capecID = entry.CAPEC[0].ID
 		capecStr = entry.CAPEC[0].ID + " " + entry.CAPEC[0].Name
 	}
+	attackID := ""
 	attackStr := ""
 	if len(entry.ATTACK) > 0 {
+		attackID = entry.ATTACK[0].TechniqueID
 		attackStr = entry.ATTACK[0].TechniqueID + " (" + entry.ATTACK[0].Tactic + ")"
 	}
 	probe := "Boundary & syntax verification probe"
@@ -254,37 +309,47 @@ func buildSteps(entryLabel, targetLabel string, entry kb.KnowledgeEntry, taintPa
 		{
 			Order:       1,
 			Phase:       "recon",
+			StepKey:     "identify_surface",
 			Title:       "Identify Exposed Attack Surface",
 			Description: reconDesc,
 			Target:      entryLabel,
+			Data:        map[string]any{"target": entryLabel},
 		},
 		{
 			Order:       2,
 			Phase:       "entry",
+			StepKey:     "trace_to_sink",
 			Title:       "Trace Input to Weak Sink",
 			Description: buildTraceDesc(taintPath, targetLabel),
 			Target:      targetLabel,
+			Data:        map[string]any{"target": targetLabel, "taintSteps": len(taintPath)},
 		},
 		{
 			Order:       3,
 			Phase:       "delivery",
+			StepKey:     "deliver_probe",
 			Title:       "Deliver Verification Probe (" + capecStr + ")",
 			Description: probe,
 			Target:      entryLabel,
+			Data:        map[string]any{"capecId": capecID, "target": entryLabel, "probe": probe},
 		},
 		{
 			Order:       4,
 			Phase:       "trigger",
+			StepKey:     "trigger_weakness",
 			Title:       "Trigger Weakness / ATT&CK " + attackStr,
 			Description: fmt.Sprintf("Exercise %s precondition against %s", entry.Name, targetLabel),
 			Target:      targetLabel,
+			Data:        map[string]any{"cwe": entry.CWE, "attackId": attackID, "target": targetLabel},
 		},
 		{
 			Order:       5,
 			Phase:       "oracle",
+			StepKey:     "evaluate_oracle",
 			Title:       "Evaluate Verification Oracle",
 			Description: oracle,
 			Oracle:      oracle,
+			Data:        map[string]any{"oracle": oracle},
 		},
 	}
 	return steps
@@ -297,7 +362,7 @@ func buildTraceDesc(taintPath []model.TaintStep, targetLabel string) string {
 	return fmt.Sprintf("Taint path (%d steps) from %s to %s", len(taintPath), strings.TrimSpace(taintPath[0].Code), targetLabel)
 }
 
-func buildPenetrationSpec(entryLabel string, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *model.EnvironmentContext) *model.PenetrationSpec {
+func buildPenetrationSpec(entryLabel string, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *model.EnvironmentContext, opt BuildOptions) *model.PenetrationSpec {
 	var preconds []string
 	for _, c := range entry.CAPEC {
 		preconds = append(preconds, c.Preconditions...)
@@ -310,7 +375,10 @@ func buildPenetrationSpec(entryLabel string, entry kb.KnowledgeEntry, ifaces []m
 			preconds = append(preconds, fmt.Sprintf("Interface %s has TLS disabled", it.UID))
 		}
 	}
-	template := envTailoredProbeTemplate(entryLabel, entry, ifaces, env)
+	template := ""
+	if opt.IncludeDrafts {
+		template = envTailoredProbeTemplate(entryLabel, entry, ifaces, env)
+	}
 	return &model.PenetrationSpec{
 		EntryPoint:      entryLabel,
 		Preconditions:   preconds,
@@ -320,7 +388,7 @@ func buildPenetrationSpec(entryLabel string, entry kb.KnowledgeEntry, ifaces []m
 	}
 }
 
-func buildFuzzSpec(entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *model.EnvironmentContext) *model.FuzzSpec {
+func buildFuzzSpec(entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *model.EnvironmentContext, opt BuildOptions) *model.FuzzSpec {
 	surface, mutators, seeds, oracles, harness := envTailoredFuzz(entry, ifaces, env)
 	proto := ""
 	if env != nil {
@@ -334,25 +402,26 @@ func buildFuzzSpec(entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *m
 		if it.Spec != nil && it.Spec.Frame != nil {
 			surface = "binary-frame"
 			fr := it.Spec.Frame
-			if fr.Sync != "" {
-				mutators = append(mutators, "preserve-sync("+fr.Sync+")")
+			if len(fr.Sync) > 0 {
+				mutators = append(mutators, "preserve-sync("+fr.Sync[0]+")")
 			}
 			if len(fr.Lengths) > 0 {
 				mutators = append(mutators, "length-field-mismatch")
 			}
-			if fr.Checksum != "" {
-				mutators = append(mutators, "recalculate-checksum("+fr.Checksum+")")
+			if len(fr.Checksum) > 0 {
+				mutators = append(mutators, "recalculate-checksum("+fr.Checksum[0]+")")
 			}
 		}
 	}
 	if len(mutators) == 0 {
 		mutators = []string{"boundary-lengths", "bit-flip", "special-chars"}
 	}
-	if len(seeds) == 0 {
-		seeds = []string{"", "test", "AAAA"}
-	}
 	if len(oracles) == 0 {
 		oracles = []string{"process crash / SIGSEGV", "HTTP 500 / unhandled exception", "latency > 2s"}
+	}
+	if !opt.IncludeDrafts {
+		seeds = nil
+		harness = ""
 	}
 
 	return &model.FuzzSpec{
