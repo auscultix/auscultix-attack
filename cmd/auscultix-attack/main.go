@@ -31,12 +31,12 @@ func main() {
 	}
 
 	var (
-		sastPath  string
-		sbomPath  string
-		ifacePath string
-		packDir   string
-		rulesDirs stringSliceFlag
-		outSpec   string
+		sastPath      string
+		sbomPath      string
+		ifacePath     string
+		packDir       string
+		rulesDirs     stringSliceFlag
+		outSpec       string
 		gate          bool
 		showVer       bool
 		includeDrafts bool
@@ -73,12 +73,10 @@ func main() {
 		os.Exit(2)
 	}
 	if len(rulesDirs) > 0 {
-		customProfiles, err := knowledge.LoadCustomRules(rulesDirs)
-		if err != nil {
+		if err := knowledge.LoadCustomRules(rulesDirs); err != nil {
 			fmt.Fprintf(os.Stderr, "error: loading -rules: %v\n", err)
 			os.Exit(2)
 		}
-		scenario.RegisterProtocolProfileRules(customProfiles)
 	}
 
 	var bundle scenario.InputBundle

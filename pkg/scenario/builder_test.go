@@ -141,6 +141,8 @@ func TestLoadPackWithSHA256(t *testing.T) {
 	}
 }
 
+var yes, no = true, false
+
 func TestEnvironmentDifferentiation_SameCWE_DifferentEnv(t *testing.T) {
 	knowledge, err := kb.Load("")
 	if err != nil {
@@ -175,12 +177,12 @@ func TestEnvironmentDifferentiation_SameCWE_DifferentEnv(t *testing.T) {
 		Iface: &model.IfaceReport{
 			Interfaces: []model.InterfaceItem{
 				{
-					UID: "IF-http-pub", Kind: "http-server", Name: "PublicHTTP", File: "routes/public.js", TLS: false,
-					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: model.FlexAuth{Required: false}, Routes: []model.HTTPRoute{{Method: "GET", Path: "/public"}}}},
+					UID: "IF-http-pub", Kind: "http-server", Name: "PublicHTTP", File: "routes/public.js", TLS: &no,
+					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: model.FlexAuth{Known: true}, Routes: []model.HTTPRoute{{Method: "GET", Path: "/public"}}}},
 				},
 				{
-					UID: "IF-https-adm", Kind: "http-server", Name: "AdminHTTPS", File: "AdminCtrl.java", TLS: true,
-					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: model.FlexAuth{Required: true}, Routes: []model.HTTPRoute{{Method: "POST", Path: "/admin/find", Auth: model.FlexAuth{Required: true}}}}},
+					UID: "IF-https-adm", Kind: "http-server", Name: "AdminHTTPS", File: "AdminCtrl.java", TLS: &yes,
+					Spec: &model.InterfaceSpec{HTTP: &model.HTTPSpec{Auth: model.FlexAuth{Known: true, Required: true}, Routes: []model.HTTPRoute{{Method: "POST", Path: "/admin/find", Auth: model.FlexAuth{Known: true, Required: true}}}}},
 				},
 				{
 					UID: "IF-sock-hl7", Kind: "socket", Name: "HL7Listener", Protocol: "HL7", File: "hl7_recv.cpp",
@@ -504,11 +506,9 @@ func TestBuild_CustomRulesAndMultiMethodToolPlaybooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profs, err := knowledge.LoadCustomRules([]string{dir})
-	if err != nil {
+	if err := knowledge.LoadCustomRules([]string{dir}); err != nil {
 		t.Fatalf("LoadCustomRules failed: %v", err)
 	}
-	RegisterProtocolProfileRules(profs)
 
 	bundle := InputBundle{
 		SAST: &model.SASTReport{
@@ -548,5 +548,166 @@ func TestBuild_CustomRulesAndMultiMethodToolPlaybooks(t *testing.T) {
 	}
 	if !hasCustom || !hasNmapMulti {
 		t.Errorf("expected custom-scanner(2 methods) and nmap(>=3 methods), got %+v", sc.Penetration.Tools)
+	}
+}
+
+func scenariosFor(t *testing.T, rules string, b InputBundle) []model.AttackScenario {
+	t.Helper()
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rules != "" {
+		p := filepath.Join(t.TempDir(), "r.json")
+		if err := os.WriteFile(p, []byte(rules), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := knowledge.LoadCustomRules([]string{p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _ := Build(b, knowledge)
+	return out
+}
+
+func sast(f ...model.SASTFinding) *model.SASTReport { return &model.SASTReport{Findings: f} }
+
+func TestLinks(t *testing.T) {
+	routes := func(lines ...int) *model.InterfaceSpec {
+		var rs []model.HTTPRoute
+		for i, l := range lines {
+			rs = append(rs, model.HTTPRoute{Method: "GET", Path: "/" + string(rune('a'+i)), Line: l})
+		}
+		return &model.InterfaceSpec{HTTP: &model.HTTPSpec{Routes: rs}}
+	}
+	ifaces := &model.IfaceReport{Interfaces: []model.InterfaceItem{
+		{UID: "IF-CFG", Kind: "config", Name: "settings", Path: "web/app.py"},
+		{UID: "IF-WEB", Kind: "http-server", Name: "app", Path: "web/app.py", Spec: routes(10, 20, 30), TLS: &no},
+		{UID: "IF-OTHER", Kind: "http-server", Name: "other", Path: "web/other.py", Spec: routes(5), TLS: &yes},
+		{UID: "IF-ROOT", Kind: "http-server", Name: "root", Path: "index.js", Spec: routes(1)},
+		{UID: "IF-DB", Kind: "database", Name: "repo", Path: "db/repo.py", TLS: &no},
+	}}
+	step := func(file string, line int, code string) model.TaintStep {
+		return model.TaintStep{File: file, Line: line, Code: code}
+	}
+	for _, c := range []struct {
+		name         string
+		f            model.SASTFinding
+		basis, uid   string
+		entry, proto string
+	}{
+		{"the route of the function", model.SASTFinding{File: "web/app.py", Line: 25, TaintPath: []model.TaintStep{step("web/app.py", 22, "q = request.args['q']")}}, "same-file", "IF-WEB", "GET /b", "http"},
+		{"the file where the data comes in", model.SASTFinding{File: "db/repo.py", Line: 8, TaintPath: []model.TaintStep{step("web/app.py", 31, "q = request.args['q']"), step("db/repo.py", 8, "execute(q)")}}, "dataflow", "IF-WEB", "GET /c", "http"},
+		{"another file is a guess", model.SASTFinding{File: "web/views.py", Line: 8, TaintPath: []model.TaintStep{step("web/views.py", 7, "q = request.args['q']")}}, "guess", "IF-WEB", "q = request.args['q']", "http"},
+		{"a file of the same name elsewhere", model.SASTFinding{File: "lib/x/index.js", Line: 8}, "none", "", "lib/x/index.js:8", ""},
+	} {
+		c.f.RuleID, c.f.CWE, c.f.Severity, c.f.Type = "r", "CWE-89", "HIGH", "VULNERABILITY"
+		// The second finding shows that both reports have the same root.
+		for _, sc := range scenariosFor(t, "", InputBundle{Iface: ifaces, SAST: sast(c.f, model.SASTFinding{RuleID: "z", File: "web/other.py", Line: 1, Type: "VULNERABILITY"})}) {
+			if sc.SourceID != "r" {
+				continue
+			}
+			uid := ""
+			if len(sc.InterfaceUIDs) > 0 {
+				uid = sc.InterfaceUIDs[0]
+			}
+			if sc.LinkBasis != c.basis || uid != c.uid || sc.Steps[0].Target != c.entry || sc.Environment.Protocol != c.proto {
+				t.Errorf("%s: %s %v %q %q", c.name, sc.LinkBasis, sc.InterfaceUIDs, sc.Steps[0].Target, sc.Environment.Protocol)
+			}
+			if c.basis == "guess" && sc.Environment.TLSEnabled != nil {
+				t.Errorf("%s: TLS is taken from a guess", c.name)
+			}
+		}
+	}
+}
+
+func TestEnvironments(t *testing.T) {
+	for _, c := range []struct{ lang, code, runtime, framework string }{
+		{"go", "q := r.URL.RawQuery", "web-backend", ""},
+		{"go", "q := plugin.Query()", "web-backend", ""},
+		{"go", "q := c.Query(1) // *gin.Context", "web-backend", "gin"},
+		{"python", "d = request.get_json()", "web-backend", "flask"},
+		{"python", "d = request.GET['q']", "web-backend", "django"},
+		{"python", "d = sys.argv[1]", "cli", ""},
+		{"typescript", "el.innerHTML = location.hash", "browser-dom", "browser-dom"},
+		{"javascript", "a = expression(location.hash)", "browser-dom", "browser-dom"},
+		{"java", "String q = getIntent().getStringExtra(\"q\")", "android", "android-sdk"},
+		{"c", "gets(b)", "native", ""},
+	} {
+		sc := scenariosFor(t, "", InputBundle{SAST: sast(model.SASTFinding{RuleID: "r", Language: c.lang, File: "f", Snippet: c.code, Message: "innerHTML, res.send()", CWE: "CWE-89"})})[0]
+		if sc.Environment.Runtime != c.runtime || sc.Environment.Framework != c.framework {
+			t.Errorf("%s %s: %s %s", c.lang, c.code, sc.Environment.Runtime, sc.Environment.Framework)
+		}
+	}
+}
+
+func TestWhatGetsAScenario(t *testing.T) {
+	f := func(typ, cwe string) model.SASTFinding {
+		return model.SASTFinding{RuleID: "r", Type: typ, CWE: cwe, File: "a.c", Line: 3, Severity: "HIGH", Language: "c"}
+	}
+	for _, c := range []struct {
+		name, rules string
+		f           model.SASTFinding
+		want        int
+	}{
+		{"style", "", f("CODE_SMELL", "CWE-561"), 0},
+		{"bug with an effect on security", "", f("BUG", "CWE-415"), 1},
+		{"other bug", "", f("BUG", "CWE-390"), 0},
+		{"unknown weakness", "", f("VULNERABILITY", "CWE-1104"), 1},
+		{"removed by a user", `{"format":"auscultix-attack/1","remove":{"rules":["CWE-89"]}}`, f("VULNERABILITY", "CWE-89"), 0},
+		{"removed by rule", `{"remove":{"rules":["R"]}}`, f("VULNERABILITY", "CWE-89"), 0},
+	} {
+		if got := len(scenariosFor(t, c.rules, InputBundle{SAST: sast(c.f)})); got != c.want {
+			t.Errorf("%s: %d scenarios", c.name, got)
+		}
+	}
+	two := scenariosFor(t, "", InputBundle{SAST: sast(f("VULNERABILITY", "CWE-89"), f("VULNERABILITY", "CWE-89"))})
+	if two[0].ID == two[1].ID {
+		t.Errorf("two findings on one line have the same id %s", two[0].ID)
+	}
+}
+
+func TestComponents(t *testing.T) {
+	m := func(id, reach string) model.VulnMatch {
+		return model.VulnMatch{PackageID: id, PackageName: id, VulnID: "CVE-" + id, Severity: "HIGH", PackageType: "npm", CWE: model.FlexStringSlice{"CWE-79"}, Reachability: reach}
+	}
+	rep := &model.ScanReport{Matches: []model.VulnMatch{m("a", ""), m("b", ""), m("c", "reachable")}}
+	rep.SBOM.Packages = []model.Package{{ID: "a", Scope: "runtime"}, {ID: "b", Scope: "dev"}}
+	by := map[string]model.AttackScenario{}
+	for _, sc := range scenariosFor(t, "", InputBundle{SBOM: rep}) {
+		by[sc.SourceID] = sc
+	}
+	if a, b := by["CVE-a"], by["CVE-b"]; b.Score >= a.Score || a.Reachable {
+		t.Errorf("runtime %v %v, dev %v", a.Score, a.Reachable, b.Score)
+	}
+	if !by["CVE-c"].Reachable {
+		t.Error("a component whose vulnerable function is called is not reachable")
+	}
+	if n := len(by["CVE-a"].Penetration.Tools); n > 0 {
+		t.Errorf("%d tools for a component without an address", n)
+	}
+}
+
+func TestToolsAreData(t *testing.T) {
+	web := sast(model.SASTFinding{RuleID: "r", CWE: "CWE-89", File: "a.py", Language: "python", Snippet: "request.args"})
+	tools := func(rules string) string {
+		var names []string
+		for _, tp := range scenariosFor(t, rules, InputBundle{SAST: web})[0].Penetration.Tools {
+			names = append(names, tp.Tool)
+		}
+		return strings.Join(names, " ")
+	}
+	if got := tools(""); !strings.Contains(got, "nmap") || !strings.Contains(got, "curl") || strings.Contains(got, "adb") {
+		t.Errorf("built in: %s", got)
+	}
+	got := tools(`{"tools":[{"tool":"check","purpose":"p","methods":[{"method":"m","command":"check <URL>"}],"when":{"runtimes":["web-backend"]}}],"remove":{"tools":["masscan"]}}`)
+	if !strings.Contains(got, "check") || strings.Contains(got, "masscan") {
+		t.Errorf("changed by a user: %s", got)
+	}
+}
+
+func TestMermaidCutsWholeLetters(t *testing.T) {
+	if s := escMermaid(strings.Repeat("가", 80)); !strings.HasSuffix(s, "가...") {
+		t.Error(s)
 	}
 }

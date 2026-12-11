@@ -1,0 +1,662 @@
+{
+  "format": "auscultix-attack/1",
+  "rules": [
+    {
+      "cwe": "CWE-89",
+      "aliases": ["CWE-564", "CWE-943"],
+      "ruleWords": ["sqli"],
+      "name": "SQL Injection",
+      "category": "combined",
+      "capec": [
+        {
+          "id": "CAPEC-66",
+          "name": "SQL Injection",
+          "abstraction": "Standard",
+          "preconditions": ["User-controlled input concatenated into SQL query without parameterization"],
+          "mitigations": ["Use prepared statements / parameterized queries"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1190",
+          "techniqueName": "Exploit Public-Facing Application",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1190/"
+        }
+      ],
+      "probeVectors": ["Quote/syntax balance check (single-quote parity)", "Boolean tautology condition contrast", "Parameter-binding vs concatenation differential"],
+      "expectedOracles": ["SQL syntax error in HTTP 500 response", "Response row-count / content delta on differential condition"],
+      "fuzzSurface": "http-param",
+      "fuzzMutators": ["quote-unbalance", "sql-delimiter-inject", "type-confusion", "unicode-normalization"],
+      "fuzzSeeds": ["1", "test", "a'"],
+      "fuzzOracles": ["HTTP 5xx DB exception", "latency spike > 3s", "response structure change"]
+    },
+    {
+      "cwe": "CWE-78",
+      "aliases": ["CWE-77", "CWE-88", "CWE-94", "CWE-95", "CWE-96", "CWE-98", "CWE-917", "CWE-1336"],
+      "ruleWords": ["cmd"],
+      "name": "OS Command Injection",
+      "category": "combined",
+      "capec": [
+        {
+          "id": "CAPEC-88",
+          "name": "OS Command Injection",
+          "abstraction": "Standard",
+          "preconditions": ["Tainted input reaches shell/process execution API without argument-array isolation"],
+          "mitigations": ["Avoid shell=True / sh -c; pass arguments as array and validate against allowlist"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1059",
+          "techniqueName": "Command and Scripting Interpreter",
+          "tactic": "Execution",
+          "url": "https://attack.mitre.org/techniques/T1059/"
+        },
+        {
+          "techniqueId": "T1190",
+          "techniqueName": "Exploit Public-Facing Application",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1190/"
+        }
+      ],
+      "probeVectors": ["Command separator character handling (; | & `)", "Subshell / newline delimiter boundary check"],
+      "expectedOracles": ["Process error / non-zero exit reflected in response", "Observable timing delta on benign delay probe"],
+      "fuzzSurface": "http-param",
+      "fuzzMutators": ["metachar-inject", "newline-crlf", "null-byte-truncation", "quote-escape"],
+      "fuzzSeeds": ["normal", "a;b", "a|b"],
+      "fuzzOracles": ["shell syntax error in logs/stderr", "unexpected child process spawn in sandbox"]
+    },
+    {
+      "cwe": "CWE-79",
+      "aliases": ["CWE-80", "CWE-81", "CWE-83", "CWE-85", "CWE-87", "CWE-116"],
+      "ruleWords": ["xss"],
+      "name": "Cross-Site Scripting (XSS)",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-63",
+          "name": "Cross-Site Scripting (XSS)",
+          "abstraction": "Standard",
+          "preconditions": ["Untrusted input rendered into DOM/HTML response without context-aware encoding"],
+          "mitigations": ["Use textContent or HTML-encode / DOMPurify before rendering"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1189",
+          "techniqueName": "Drive-by Compromise",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1189/"
+        },
+        {
+          "techniqueId": "T1059.007",
+          "techniqueName": "JavaScript",
+          "tactic": "Execution",
+          "url": "https://attack.mitre.org/techniques/T1059/007/"
+        }
+      ],
+      "probeVectors": ["HTML tag boundary marker reflection check", "Attribute context breakout quote check"],
+      "expectedOracles": ["Unescaped angle brackets/quotes reflected in DOM or response body"]
+    },
+    {
+      "cwe": "CWE-22",
+      "aliases": ["CWE-23", "CWE-24", "CWE-25", "CWE-26", "CWE-27", "CWE-28", "CWE-29", "CWE-35", "CWE-36", "CWE-59", "CWE-73", "CWE-706"],
+      "ruleWords": ["path"],
+      "name": "Path Traversal",
+      "category": "combined",
+      "capec": [
+        {
+          "id": "CAPEC-126",
+          "name": "Path Traversal",
+          "abstraction": "Standard",
+          "preconditions": ["User input used in filesystem path join without canonicalization and base-dir check"],
+          "mitigations": ["Resolve canonical path and verify prefix stays inside allowed root"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1083",
+          "techniqueName": "File and Directory Discovery",
+          "tactic": "Discovery",
+          "url": "https://attack.mitre.org/techniques/T1083/"
+        },
+        {
+          "techniqueId": "T1005",
+          "techniqueName": "Data from Local System",
+          "tactic": "Collection",
+          "url": "https://attack.mitre.org/techniques/T1005/"
+        }
+      ],
+      "probeVectors": ["Relative parent-directory normalization check (../ and ..\\)", "URL-encoded separator bypass check (%2e%2e%2f)"],
+      "expectedOracles": ["Access to non-root file or distinct ENOENT/EACCES error revealing path resolution"],
+      "fuzzSurface": "http-param",
+      "fuzzMutators": ["dotdot-depth-sweep", "mixed-slash", "double-url-encode", "null-byte"],
+      "fuzzSeeds": ["file.txt", "../file.txt", "..\\file.txt"],
+      "fuzzOracles": ["unexpected file read outside base dir", "unhandled filesystem exception"]
+    },
+    {
+      "cwe": "CWE-918",
+      "ruleWords": ["ssrf"],
+      "name": "Server-Side Request Forgery (SSRF)",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-664",
+          "name": "Server Side Request Forgery",
+          "abstraction": "Standard",
+          "preconditions": ["Server performs outbound HTTP request to user-influenced URL without host/IP allowlist"],
+          "mitigations": ["Enforce scheme/host allowlist and block loopback/link-local/private IP ranges after DNS resolution"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1090",
+          "techniqueName": "Proxy",
+          "tactic": "Command and Control",
+          "url": "https://attack.mitre.org/techniques/T1090/"
+        },
+        {
+          "techniqueId": "T1552.005",
+          "techniqueName": "Cloud Instance Metadata API",
+          "tactic": "Credential Access",
+          "url": "https://attack.mitre.org/techniques/T1552/005/"
+        }
+      ],
+      "probeVectors": ["Loopback/internal-listener callback probe to controlled test sink", "Scheme restriction check (http/https vs file/gopher)"],
+      "expectedOracles": ["Outbound connection observed on local verification listener", "Latency/error differential between reachable and closed internal ports"]
+    },
+    {
+      "cwe": "CWE-502",
+      "aliases": ["CWE-915"],
+      "ruleWords": ["deserial"],
+      "name": "Deserialization of Untrusted Data",
+      "category": "combined",
+      "capec": [
+        {
+          "id": "CAPEC-586",
+          "name": "Object Injection",
+          "abstraction": "Standard",
+          "preconditions": ["Untrusted serialized stream passed to native deserializer without type allowlist"],
+          "mitigations": ["Use safe data formats (JSON) or strict ObjectInputFilter / SafeLoader"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1059",
+          "techniqueName": "Command and Scripting Interpreter",
+          "tactic": "Execution",
+          "url": "https://attack.mitre.org/techniques/T1059/"
+        },
+        {
+          "techniqueId": "T1190",
+          "techniqueName": "Exploit Public-Facing Application",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1190/"
+        }
+      ],
+      "probeVectors": ["Unexpected class/type tag handling probe", "Malformed serialized header boundary check"],
+      "expectedOracles": ["ClassCastException / deserializer gadget class resolution attempt in logs"],
+      "fuzzSurface": "http-body",
+      "fuzzMutators": ["magic-header-mutate", "nested-object-depth", "unexpected-type-tag"],
+      "fuzzSeeds": ["{}", "rO0ABXNyAA=="],
+      "fuzzOracles": ["unhandled deserializer crash", "excessive recursion / OOM"]
+    },
+    {
+      "cwe": "CWE-611",
+      "aliases": ["CWE-776", "CWE-827"],
+      "ruleWords": ["xxe"],
+      "name": "XML External Entity (XXE)",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-221",
+          "name": "Data Serialization External Entities Blowup",
+          "abstraction": "Standard",
+          "preconditions": ["XML parser processes DOCTYPE / external entities from untrusted input"],
+          "mitigations": ["Disable DOCTYPE and external entity resolution in XML parser"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1005",
+          "techniqueName": "Data from Local System",
+          "tactic": "Collection",
+          "url": "https://attack.mitre.org/techniques/T1005/"
+        }
+      ],
+      "probeVectors": ["DOCTYPE declaration acceptance check", "Internal entity expansion / DTD parser behavior check"],
+      "expectedOracles": ["XML parser resolves entity or returns DTD-processing error instead of rejecting DOCTYPE"]
+    },
+    {
+      "cwe": "CWE-601",
+      "ruleWords": ["redirect"],
+      "name": "URL Redirection to Untrusted Site",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-194",
+          "name": "Fake the Source of Data",
+          "abstraction": "Standard",
+          "preconditions": ["Redirect target URL taken from request parameter without origin allowlist"],
+          "mitigations": ["Restrict redirect targets to relative paths or allowlisted domains"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1189",
+          "techniqueName": "Drive-by Compromise",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1189/"
+        }
+      ],
+      "probeVectors": ["External test domain in redirect parameter check"],
+      "expectedOracles": ["HTTP 302 Location header points to external domain"]
+    },
+    {
+      "cwe": "CWE-798",
+      "aliases": ["CWE-259", "CWE-321", "CWE-1392"],
+      "ruleWords": ["secret", "credential", "password"],
+      "name": "Use of Hard-coded Credentials",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-191",
+          "name": "Read Sensitive Constants Within an Executable",
+          "abstraction": "Detailed",
+          "preconditions": ["Static secret/password embedded in source or configuration"],
+          "mitigations": ["Rotate exposed credentials and load secrets from vault/environment"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1078",
+          "techniqueName": "Valid Accounts",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1078/"
+        },
+        {
+          "techniqueId": "T1552.001",
+          "techniqueName": "Credentials In Files",
+          "tactic": "Credential Access",
+          "url": "https://attack.mitre.org/techniques/T1552/001/"
+        }
+      ],
+      "probeVectors": ["Verify whether discovered static credential is still accepted by target auth endpoint"],
+      "expectedOracles": ["Authentication succeeds with discovered credential"]
+    },
+    {
+      "cwe": "CWE-295",
+      "aliases": ["CWE-296", "CWE-297", "CWE-298", "CWE-299", "CWE-322"],
+      "ruleWords": ["trust", "ssl", "hostname"],
+      "name": "Improper Certificate Validation",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-94",
+          "name": "Adversary in the Middle (AiTM)",
+          "abstraction": "Standard",
+          "preconditions": ["TLS client trusts self-signed/mismatched certificates or disables hostname verification"],
+          "mitigations": ["Remove custom TrustManager/HostnameVerifier bypasses and enforce strict TLS verification"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1557",
+          "techniqueName": "Adversary-in-the-Middle",
+          "tactic": "Credential Access",
+          "url": "https://attack.mitre.org/techniques/T1557/"
+        }
+      ],
+      "probeVectors": ["Test proxy with untrusted self-signed certificate", "Mismatched CN/SAN hostname certificate test"],
+      "expectedOracles": ["Client completes TLS handshake and sends request instead of rejecting certificate"]
+    },
+    {
+      "cwe": "CWE-20",
+      "name": "Improper Input Validation",
+      "category": "combined",
+      "capec": [
+        {
+          "id": "CAPEC-153",
+          "name": "Input Data Manipulation",
+          "abstraction": "Meta",
+          "preconditions": ["Input accepted without strict schema, length, or type validation"],
+          "mitigations": ["Enforce strict allowlist schema validation at trust boundaries"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1190",
+          "techniqueName": "Exploit Public-Facing Application",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1190/"
+        }
+      ],
+      "probeVectors": ["Boundary, null, oversized, and unexpected-type input check"],
+      "expectedOracles": ["Unhandled 500 error, stack trace leak, or abnormal state transition"],
+      "fuzzSurface": "http-param",
+      "fuzzMutators": ["boundary-lengths", "type-confusion", "special-chars"],
+      "fuzzSeeds": ["", "0", "-1", "null"],
+      "fuzzOracles": ["unhandled exception / HTTP 500", "crash"]
+    },
+    {
+      "cwe": "CWE-119",
+      "aliases": [
+        "CWE-118",
+        "CWE-125",
+        "CWE-126",
+        "CWE-127",
+        "CWE-131",
+        "CWE-415",
+        "CWE-416",
+        "CWE-680",
+        "CWE-786",
+        "CWE-788",
+        "CWE-805",
+        "CWE-822",
+        "CWE-823",
+        "CWE-824",
+        "CWE-825",
+        "CWE-843"
+      ],
+      "name": "Memory Buffer Boundary Violation",
+      "category": "fuzz",
+      "capec": [
+        {
+          "id": "CAPEC-100",
+          "name": "Overflow Buffers",
+          "abstraction": "Standard",
+          "preconditions": ["Fixed-size buffer receives unbounded input or unvalidated length field"],
+          "mitigations": ["Enforce bounds-checked copies and validate frame length headers before allocation"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1499.004",
+          "techniqueName": "Application or System Exploitation",
+          "tactic": "Impact",
+          "url": "https://attack.mitre.org/techniques/T1499/004/"
+        }
+      ],
+      "probeVectors": ["Oversized field length boundary check", "Length-header vs actual payload size mismatch"],
+      "expectedOracles": ["ASan/UBSan fault, SIGSEGV/SIGABRT, or process termination"],
+      "fuzzSurface": "binary-frame",
+      "fuzzMutators": ["length-boundary-sweep", "bit-flip", "truncate-payload", "repeat-bytes-2x-10x"],
+      "fuzzSeeds": ["\\x00\\x04test", "AAAA"],
+      "fuzzOracles": ["SIGSEGV / ASan heap-buffer-overflow / stack-buffer-overflow", "hang > 2s"]
+    },
+    {
+      "cwe": "CWE-120",
+      "aliases": ["CWE-121", "CWE-122", "CWE-785", "CWE-806"],
+      "name": "Buffer Copy without Checking Size of Input",
+      "category": "fuzz",
+      "capec": [
+        {
+          "id": "CAPEC-100",
+          "name": "Overflow Buffers",
+          "abstraction": "Standard",
+          "preconditions": ["Unbounded copy (strcpy/sprintf/gets) on caller-supplied buffer"],
+          "mitigations": ["Replace with bounded copy (snprintf/strncpy) and explicit size checks"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1499.004",
+          "techniqueName": "Application or System Exploitation",
+          "tactic": "Impact",
+          "url": "https://attack.mitre.org/techniques/T1499/004/"
+        }
+      ],
+      "probeVectors": ["Incremental input length ramp (64, 256, 1024, 4096 bytes)"],
+      "expectedOracles": ["Stack/heap corruption detected by sanitizer or abnormal exit"],
+      "fuzzSurface": "binary-frame",
+      "fuzzMutators": ["length-ramp", "missing-null-terminator", "format-specifier-inject"],
+      "fuzzSeeds": ["A", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+      "fuzzOracles": ["SIGSEGV / SIGABRT", "ASan stack-buffer-overflow"]
+    },
+    {
+      "cwe": "CWE-134",
+      "name": "Externally-Controlled Format String",
+      "category": "fuzz",
+      "capec": [
+        {
+          "id": "CAPEC-135",
+          "name": "Format String Injection",
+          "abstraction": "Standard",
+          "preconditions": ["User input passed directly as format string argument to printf-family function"],
+          "mitigations": ["Always use literal format string \"%s\""]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1499.004",
+          "techniqueName": "Application or System Exploitation",
+          "tactic": "Impact",
+          "url": "https://attack.mitre.org/techniques/T1499/004/"
+        }
+      ],
+      "probeVectors": ["Format specifier token check (%s %x %n)"],
+      "expectedOracles": ["Formatted hex/pointer output leaked or crash on format specifier"],
+      "fuzzSurface": "parser-input",
+      "fuzzMutators": ["format-specifier-repeat"],
+      "fuzzSeeds": ["%s%s%s%s", "%x.%x"],
+      "fuzzOracles": ["SIGSEGV", "unexpected memory address formatting in output"]
+    },
+    {
+      "cwe": "CWE-190",
+      "aliases": ["CWE-191", "CWE-192", "CWE-681", "CWE-682"],
+      "name": "Integer Overflow or Wraparound",
+      "category": "fuzz",
+      "capec": [
+        {
+          "id": "CAPEC-92",
+          "name": "Forced Integer Overflow",
+          "abstraction": "Standard",
+          "preconditions": ["Arithmetic on untrusted length/count wraps before allocation"],
+          "mitigations": ["Use checked integer arithmetic before allocation"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1499.004",
+          "techniqueName": "Application or System Exploitation",
+          "tactic": "Impact",
+          "url": "https://attack.mitre.org/techniques/T1499/004/"
+        }
+      ],
+      "probeVectors": ["MAX_INT / 0xFFFFFFFF boundary value in count/length field"],
+      "expectedOracles": ["UBSan signed-integer-overflow or small allocation followed by OOB write"],
+      "fuzzSurface": "binary-frame",
+      "fuzzMutators": ["int32-int64-max-boundaries", "zero-and-negative-lengths"],
+      "fuzzSeeds": ["2147483647", "4294967295", "-1"],
+      "fuzzOracles": ["UBSan overflow", "SIGSEGV / OOM"]
+    },
+    {
+      "cwe": "CWE-319",
+      "aliases": ["CWE-311", "CWE-327", "CWE-523"],
+      "name": "Cleartext Transmission of Sensitive Information",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-157",
+          "name": "Sniffing Attacks",
+          "abstraction": "Standard",
+          "preconditions": ["Sensitive data or credentials transmitted over unencrypted HTTP/socket/serial channel"],
+          "mitigations": ["Enforce TLS 1.2+ with authenticated encryption"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1040",
+          "techniqueName": "Network Sniffing",
+          "tactic": "Credential Access",
+          "url": "https://attack.mitre.org/techniques/T1040/"
+        }
+      ],
+      "probeVectors": ["Passive packet capture during authentication/data-exchange flow"],
+      "expectedOracles": ["Plaintext credentials, tokens, or payload fields visible in capture"]
+    },
+    {
+      "cwe": "CWE-352",
+      "aliases": ["CWE-1275"],
+      "name": "Cross-Site Request Forgery (CSRF)",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-62",
+          "name": "Cross Site Request Forgery",
+          "abstraction": "Standard",
+          "preconditions": ["State-changing endpoint relies solely on ambient cookies without anti-CSRF token"],
+          "mitigations": ["Require anti-CSRF token and SameSite=Strict/Lax cookies"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1189",
+          "techniqueName": "Drive-by Compromise",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1189/"
+        }
+      ],
+      "probeVectors": ["Replay state-changing request without CSRF header/token and with cross-origin Referer"],
+      "expectedOracles": ["Server returns 200 OK and mutates state without CSRF token validation"]
+    },
+    {
+      "cwe": "CWE-506",
+      "aliases": ["CWE-507", "CWE-912"],
+      "name": "Embedded Malicious Code (Supply Chain)",
+      "category": "penetration",
+      "capec": [
+        {
+          "id": "CAPEC-439",
+          "name": "Manipulation During Distribution",
+          "abstraction": "Standard",
+          "preconditions": ["Dependency matches known malicious package advisory (MAL-*)"],
+          "mitigations": ["Remove malicious package immediately, audit build/runtime egress and secrets"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1195.002",
+          "techniqueName": "Compromise Software Supply Chain",
+          "tactic": "Initial Access",
+          "url": "https://attack.mitre.org/techniques/T1195/002/"
+        }
+      ],
+      "probeVectors": ["Verify install hooks / runtime DNS & outbound network activity in isolated sandbox"],
+      "expectedOracles": ["Unexpected postinstall execution or unauthorized outbound connection"]
+    },
+    {
+      "cwe": "CWE-787",
+      "aliases": ["CWE-123", "CWE-124"],
+      "name": "Out-of-bounds Write",
+      "category": "fuzz",
+      "capec": [
+        {
+          "id": "CAPEC-100",
+          "name": "Overflow Buffers",
+          "abstraction": "Standard",
+          "preconditions": ["Index or length derived from untrusted input exceeds destination buffer"],
+          "mitigations": ["Validate index and copy bounds against allocated buffer size"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1499.004",
+          "techniqueName": "Application or System Exploitation",
+          "tactic": "Impact",
+          "url": "https://attack.mitre.org/techniques/T1499/004/"
+        }
+      ],
+      "probeVectors": ["Negative/max-int index or length field boundary check"],
+      "expectedOracles": ["ASan out-of-bounds write or crash"],
+      "fuzzSurface": "binary-frame",
+      "fuzzMutators": ["int-boundary-values", "off-by-one-length", "havoc-byte-mutate"],
+      "fuzzSeeds": ["\\xff\\xff\\xff\\xff"],
+      "fuzzOracles": ["ASan out-of-bounds-write", "process crash"]
+    },
+    {
+      "cwe": "CWE-1333",
+      "name": "Inefficient Regular Expression Complexity (ReDoS)",
+      "category": "fuzz",
+      "capec": [
+        {
+          "id": "CAPEC-492",
+          "name": "Regular Expression Exponential Blowup",
+          "abstraction": "Standard",
+          "preconditions": ["Nested-quantifier regex evaluated on attacker-controlled string"],
+          "mitigations": ["Rewrite regex without catastrophic backtracking or use RE2/linear-time matcher"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1499.004",
+          "techniqueName": "Application or System Exploitation",
+          "tactic": "Impact",
+          "url": "https://attack.mitre.org/techniques/T1499/004/"
+        }
+      ],
+      "probeVectors": ["Repeated pattern prefix followed by non-matching suffix"],
+      "expectedOracles": ["CPU spike / response latency > 2s on short input"],
+      "fuzzSurface": "http-param",
+      "fuzzMutators": ["repeat-prefix-with-mismatch-suffix"],
+      "fuzzSeeds": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaa!"],
+      "fuzzOracles": ["worker thread hang / timeout"]
+    },
+    {
+      "cwe": "CWE-476",
+      "name": "NULL Pointer Dereference",
+      "category": "fuzz",
+      "capec": [
+        {
+          "id": "CAPEC-129",
+          "name": "Pointer Manipulation",
+          "abstraction": "Meta",
+          "preconditions": ["A pointer that may be NULL is used without a check"],
+          "mitigations": ["Check the result of allocation and lookup functions before use"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1499.004",
+          "techniqueName": "Application or System Exploitation",
+          "tactic": "Impact",
+          "url": "https://attack.mitre.org/techniques/T1499/004/"
+        }
+      ],
+      "probeVectors": ["Missing or empty field and failed-allocation check"],
+      "expectedOracles": ["Process keeps running and reports an error instead of terminating"],
+      "fuzzSurface": "parser-input",
+      "fuzzMutators": ["missing-field", "empty-value", "truncate-payload"],
+      "fuzzOracles": ["SIGSEGV", "ASan null-dereference"]
+    },
+    {
+      "cwe": "CWE-400",
+      "aliases": ["CWE-401", "CWE-404", "CWE-407", "CWE-409", "CWE-674", "CWE-770", "CWE-772", "CWE-774", "CWE-789", "CWE-834", "CWE-835", "CWE-1050"],
+      "name": "Uncontrolled Resource Consumption",
+      "category": "combined",
+      "capec": [
+        {
+          "id": "CAPEC-130",
+          "name": "Excessive Allocation",
+          "abstraction": "Meta",
+          "preconditions": ["Size or number of requests is not limited"],
+          "mitigations": ["Limit size, count and time"]
+        }
+      ],
+      "attack": [
+        {
+          "techniqueId": "T1499.003",
+          "techniqueName": "Application Exhaustion Flood",
+          "tactic": "Impact",
+          "url": "https://attack.mitre.org/techniques/T1499/003/"
+        }
+      ],
+      "probeVectors": ["Response time and memory while the input size grows step by step in a test environment"],
+      "expectedOracles": ["Requests above the limit are refused; memory returns to its level afterwards"],
+      "fuzzSurface": "input-boundary",
+      "fuzzMutators": ["length-ramp", "nesting-depth"],
+      "fuzzOracles": ["memory growth without limit", "hang > 2s"]
+    }
+  ]
+}

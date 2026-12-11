@@ -1,0 +1,272 @@
+{
+  "format": "auscultix-attack/1",
+  "tools": [
+    {
+      "tool": "nmap",
+      "license": "GPL-2.0",
+      "purpose": "포트 노출·서비스 버전 및 안전 스크립트 기반 설정 점검",
+      "methods": [
+        {
+          "method": "TCP SYN + 서비스/버전 탐지",
+          "command": "nmap -sS -sV -Pn -p <PORTS> <TARGET>",
+          "notes": "기본 서비스 배너와 버전 식별"
+        },
+        {
+          "method": "전체 TCP 포트 + 기본 안전 스크립트(-sC)",
+          "command": "nmap -p- -sV -sC <TARGET>",
+          "notes": "비표준 포트에 열린 서비스까지 전수 확인"
+        },
+        {
+          "method": "UDP 주요 포트 스캔",
+          "command": "nmap -sU --top-ports 100 <TARGET>",
+          "notes": "SNMP/DNS/CoAP 등 UDP 기반 인터페이스 점검"
+        },
+        {
+          "method": "NSE 안전/취약점 점검 스크립트",
+          "command": "nmap --script \"safe or vuln\" -p <PORTS> <TARGET>",
+          "notes": "알려진 노출 설정 및 배너 검증"
+        }
+      ],
+      "when": {
+        "network": true,
+        "cwes": ["CWE-918", "CWE-284", "CWE-306"]
+      }
+    },
+    {
+      "tool": "rustscan",
+      "license": "GPL-3.0",
+      "purpose": "고속 포트 탐색 후 nmap 서비스 식별 연계",
+      "methods": [
+        {
+          "method": "전체 포트 고속 탐색 + nmap 연계",
+          "command": "rustscan -a <TARGET> --ulimit 5000 -- -sV -sC"
+        },
+        {
+          "method": "지정 범위 빠른 포트 확인",
+          "command": "rustscan -a <TARGET> -r 1-65535 --scripts none"
+        }
+      ],
+      "when": {
+        "network": true,
+        "cwes": ["CWE-918", "CWE-284", "CWE-306"]
+      }
+    },
+    {
+      "tool": "masscan",
+      "license": "AGPL-3.0",
+      "purpose": "대역폭 제한 기반 대규모/전역 포트 노출 확인",
+      "methods": [
+        {
+          "method": "속도 제한 전체 포트 스캔",
+          "command": "masscan <TARGET> -p0-65535 --rate=1000"
+        },
+        {
+          "method": "주요 서비스 포트 배너 확인",
+          "command": "masscan <TARGET> -p21,22,80,443,1883,502,8080,8443 --banners"
+        }
+      ],
+      "when": {
+        "network": true,
+        "cwes": ["CWE-918", "CWE-284", "CWE-306"]
+      }
+    },
+    {
+      "tool": "curl",
+      "license": "MIT/curl",
+      "purpose": "HTTP 엔드포인트 응답·헤더·인증·경계 입력 반응 확인",
+      "methods": [
+        {
+          "method": "요청/응답 헤더 및 상태코드 확인",
+          "command": "curl -i -sS \"<URL>\""
+        },
+        {
+          "method": "허용 HTTP 메서드(OPTIONS) 확인",
+          "command": "curl -i -sS -X OPTIONS \"<URL>\""
+        },
+        {
+          "method": "JSON 본문 경계값 입력 비교",
+          "command": "curl -i -sS -X POST -H \"Content-Type: application/json\" -d '{\"<FIELD>\":\"<BOUNDARY_VAL>\"}' \"<URL>\""
+        },
+        {
+          "method": "인증 헤더 제거 시 접근 제어 비교",
+          "command": "curl -i -sS -H \"Authorization: \" \"<URL>\""
+        }
+      ],
+      "when": {
+        "runtimes": ["web-backend", "browser-dom"],
+        "protocols": ["http", "https"]
+      }
+    },
+    {
+      "tool": "httpx",
+      "license": "MIT",
+      "purpose": "웹 엔드포인트 상태·제목·기술 스택 일괄 식별",
+      "methods": [
+        {
+          "method": "단일 URL 상태·제목·기술 스택 확인",
+          "command": "httpx -u \"<URL>\" -status-code -title -tech-detect"
+        },
+        {
+          "method": "경로 목록 기반 응답 코드 필터링",
+          "command": "httpx -l urls.txt -mc 200,401,403,500"
+        }
+      ],
+      "when": {
+        "runtimes": ["web-backend", "browser-dom"],
+        "protocols": ["http", "https"]
+      }
+    },
+    {
+      "tool": "ffuf",
+      "license": "MIT",
+      "purpose": "숨겨진 엔드포인트·메서드·파라미터 탐색",
+      "methods": [
+        {
+          "method": "경로 및 엔드포인트 열거",
+          "command": "ffuf -u \"<URL>/FUZZ\" -w wordlist.txt -mc 200,301,401,403"
+        },
+        {
+          "method": "허용 HTTP 메서드 퍼징",
+          "command": "ffuf -X FUZZ -u \"<URL>\" -w methods.txt -mc all -fc 405"
+        }
+      ],
+      "when": {
+        "runtimes": ["web-backend", "browser-dom"],
+        "protocols": ["http", "https"]
+      }
+    },
+    {
+      "tool": "nuclei",
+      "license": "MIT",
+      "purpose": "오픈소스 템플릿 기반 웹 설정·노출 점검",
+      "methods": [
+        {
+          "method": "노출·설정 오류 템플릿 점검",
+          "command": "nuclei -u \"<URL>\" -tags misconfig,exposure,cve"
+        },
+        {
+          "method": "고위험 템플릿 필터 점검",
+          "command": "nuclei -u \"<URL>\" -severity medium,high,critical -nc"
+        }
+      ],
+      "when": {
+        "runtimes": ["web-backend", "browser-dom"],
+        "protocols": ["http", "https"]
+      }
+    },
+    {
+      "tool": "testssl.sh",
+      "license": "GPL-2.0",
+      "purpose": "TLS 프로토콜 버전·암호 스위트·인증서 체인 검증",
+      "methods": [
+        {
+          "method": "빠른 전체 TLS/암호 스위트 점검",
+          "command": "testssl.sh --fast <TARGET>:<PORT>"
+        },
+        {
+          "method": "취약 프로토콜·인증서 집중 확인",
+          "command": "testssl.sh -p -S -U <TARGET>:<PORT>"
+        }
+      ],
+      "when": {
+        "protocols": ["https"],
+        "cleartext": true,
+        "cwes": ["CWE-295", "CWE-327", "CWE-347"]
+      }
+    },
+    {
+      "tool": "openssl",
+      "license": "Apache-2.0",
+      "purpose": "TLS 핸드셰이크 및 인증서 유효성 직접 확인",
+      "methods": [
+        {
+          "method": "인증서 체인 및 만료일 확인",
+          "command": "openssl s_client -connect <TARGET>:<PORT> -showcerts"
+        },
+        {
+          "method": "구버전 TLS 1.1 허용 여부 확인",
+          "command": "openssl s_client -connect <TARGET>:<PORT> -tls1_1"
+        }
+      ],
+      "when": {
+        "protocols": ["https"],
+        "cleartext": true,
+        "cwes": ["CWE-295", "CWE-327", "CWE-347"]
+      }
+    },
+    {
+      "tool": "adb",
+      "license": "Apache-2.0",
+      "purpose": "Android 컴포넌트 노출 및 런타임 로그 민감정보 점검",
+      "methods": [
+        {
+          "method": "exported 컴포넌트 및 인텐트 필터 확인",
+          "command": "adb shell dumpsys package <PKG>"
+        },
+        {
+          "method": "logcat 민감정보 출력 모니터링",
+          "command": "adb logcat -d | grep -iE \"token|password|secret\""
+        }
+      ],
+      "when": {
+        "runtimes": ["android"]
+      }
+    },
+    {
+      "tool": "jadx",
+      "license": "Apache-2.0",
+      "purpose": "APK 디컴파일 및 Manifest/WebView 설정 검토",
+      "methods": [
+        {
+          "method": "APK 소스/리소스 디컴파일",
+          "command": "jadx -d out/ <APP.apk>"
+        },
+        {
+          "method": "CLI 기반 클래스/메서드 검색",
+          "command": "jadx --no-res -d out/ <APP.apk>"
+        }
+      ],
+      "when": {
+        "runtimes": ["android"]
+      }
+    },
+    {
+      "tool": "afl-fuzz",
+      "license": "Apache-2.0",
+      "purpose": "커버리지 기반 경계 입력 퍼징 및 크래시 재현",
+      "methods": [
+        {
+          "method": "파일 입력 대상 커버리지 퍼징",
+          "command": "afl-fuzz -i seeds/ -o findings/ -- ./<TARGET_BIN> @@"
+        },
+        {
+          "method": "표준입력(stdin) 대상 퍼징",
+          "command": "afl-fuzz -i seeds/ -o findings/ -- ./<TARGET_BIN>"
+        }
+      ],
+      "when": {
+        "runtimes": ["native"],
+        "cwes": ["CWE-120", "CWE-787", "CWE-416", "CWE-190"]
+      }
+    },
+    {
+      "tool": "radamsa",
+      "license": "MIT",
+      "purpose": "정상 샘플 기반 경계·형식 변이 테스트 케이스 생성",
+      "methods": [
+        {
+          "method": "시드 파일 기반 변이 입력 100건 생성",
+          "command": "radamsa -n 100 seed.bin -o fuzz_%n.bin"
+        },
+        {
+          "method": "표준출력 파이프 기반 단발 변이 검증",
+          "command": "cat seed.bin | radamsa | ./<TARGET_BIN>"
+        }
+      ],
+      "when": {
+        "runtimes": ["native"],
+        "cwes": ["CWE-120", "CWE-787", "CWE-416", "CWE-190"]
+      }
+    }
+  ]
+}

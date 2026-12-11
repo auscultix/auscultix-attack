@@ -42,6 +42,7 @@ func (f FlexStringSlice) First() string {
 
 // FlexAuth unmarshals either a bool or a []string (e.g. ["API Key"]) from auscultix-iface.
 type FlexAuth struct {
+	Known    bool // the report says something about it
 	Required bool
 	Methods  []string
 }
@@ -56,17 +57,19 @@ func (a *FlexAuth) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &b); err != nil {
 			return err
 		}
-		a.Required = b
+		a.Known, a.Required = true, b
 		return nil
 	}
 	var methods []string
 	if err := json.Unmarshal(data, &methods); err == nil {
+		a.Known = true
 		a.Methods = methods
 		a.Required = len(methods) > 0
 		return nil
 	}
 	var one string
 	if err := json.Unmarshal(data, &one); err == nil && one != "" {
+		a.Known = true
 		a.Methods = []string{one}
 		a.Required = true
 		return nil
@@ -138,6 +141,7 @@ type TaintStep struct {
 	Line int    `json:"line"`
 	Code string `json:"code"`
 	Kind string `json:"kind"`
+	File string `json:"file,omitempty"`
 }
 
 type SASTFinding struct {
@@ -175,10 +179,19 @@ type VulnMatch struct {
 	EPSS           float64         `json:"epss,omitempty"`
 	Summary        string          `json:"summary,omitempty"`
 	CWE            FlexStringSlice `json:"cwe,omitempty"`
+	Reachability   string          `json:"reachability,omitempty"` // reachable | imported | unreachable
 }
 
 type ScanReport struct {
 	Matches []VulnMatch `json:"matches"`
+	SBOM    struct {
+		Packages []Package `json:"packages"`
+	} `json:"sbom"`
+}
+
+type Package struct {
+	ID    string `json:"id"`
+	Scope string `json:"scope,omitempty"`
 }
 
 type HTTPRoute struct {
@@ -234,7 +247,7 @@ type InterfaceItem struct {
 	Name      string         `json:"name"`
 	Direction string         `json:"direction,omitempty"`
 	Protocol  string         `json:"protocol,omitempty"`
-	TLS       bool           `json:"tls,omitempty"`
+	TLS       *bool          `json:"tls,omitempty"` // nil: does not apply or not known
 	File      string         `json:"file,omitempty"`
 	Path      string         `json:"path,omitempty"`
 	Paths     []string       `json:"paths,omitempty"`
@@ -332,7 +345,7 @@ type AttackScenario struct {
 	Line          int                 `json:"line,omitempty"`
 	Function      string              `json:"function,omitempty"`
 	InterfaceUIDs []string            `json:"interfaceUids,omitempty"`
-	LinkBasis     string              `json:"linkBasis,omitempty"` // dataflow | same-file | name | none
+	LinkBasis     string              `json:"linkBasis,omitempty"` // dataflow | same-file | name | guess | none
 	Reachable     bool                `json:"reachable"`
 	Environment   *EnvironmentContext `json:"environment,omitempty"`
 	CAPEC         []CAPECRef          `json:"capec,omitempty"`

@@ -33,28 +33,36 @@ func Build(bundle InputBundle, knowledge *kb.KnowledgeBase, opts ...BuildOptions
 	var scenarios []model.AttackScenario
 
 	if bundle.SAST != nil {
+		index := newLinks(ifaces, bundle.SAST.Findings)
 		for _, f := range bundle.SAST.Findings {
-			if isNonSecuritySmell(f) {
+			if !isSecurity(f, knowledge) || knowledge.Skipped(f.CWE, f.RuleID) {
 				continue
 			}
 			entry := knowledge.Lookup(f.CWE, f.RuleID, "")
-			matchedIfaces, linkBasis := matchInterfacesForSAST(f, ifaces)
-			sc := buildSASTScenario(f, entry, matchedIfaces, linkBasis, opt)
+			matchedIfaces, linkBasis := index.link(f)
+			sc := buildSASTScenario(knowledge, f, entry, matchedIfaces, linkBasis, opt)
 			scenarios = append(scenarios, sc)
 		}
 	}
 
 	if bundle.SBOM != nil {
+		scopes := map[string]string{}
+		for _, p := range bundle.SBOM.SBOM.Packages {
+			scopes[p.ID] = p.Scope
+		}
 		for _, m := range bundle.SBOM.Matches {
 			entry, pickedCWE := knowledge.LookupAny(m.CWE, "", m.VulnID)
+			if knowledge.Skipped(pickedCWE, m.VulnID) {
+				continue
+			}
 			matchedIfaces, linkBasis := matchInterfacesForSCA(m, ifaces)
-			sc := buildSCAScenario(m, pickedCWE, entry, matchedIfaces, linkBasis, opt)
+			sc := buildSCAScenario(knowledge, m, scopes[m.PackageID], pickedCWE, entry, matchedIfaces, linkBasis, opt)
 			scenarios = append(scenarios, sc)
 		}
 	}
 
 	// Deterministic sort: highest score first, then source kind, ID, file, line.
-	sort.Slice(scenarios, func(i, j int) bool {
+	sort.SliceStable(scenarios, func(i, j int) bool {
 		if scenarios[i].Score != scenarios[j].Score {
 			return scenarios[i].Score > scenarios[j].Score
 		}
@@ -70,118 +78,27 @@ func Build(bundle InputBundle, knowledge *kb.KnowledgeBase, opts ...BuildOptions
 		return scenarios[i].Line < scenarios[j].Line
 	})
 
+	seen := map[string]int{}
+	for i := range scenarios {
+		id := scenarios[i].ID
+		if seen[id]++; seen[id] > 1 { // two findings of a rule on one line
+			scenarios[i].ID = fmt.Sprintf("%s-%d", id, seen[id])
+		}
+	}
+
 	summary := summarize(scenarios)
 	return scenarios, summary
 }
 
-func isNonSecuritySmell(f model.SASTFinding) bool {
-	if strings.EqualFold(f.Type, "CODE_SMELL") && f.CWE == "" {
-		return true
-	}
-	switch f.RuleID {
-	case "sonar-long-function", "sonar-high-complexity", "sonar-dead-code", "sonar-duplication":
-		return true
-	}
-	return false
-}
-
-func ifacePaths(it model.InterfaceItem) []string {
-	var out []string
-	if it.File != "" {
-		out = append(out, it.File)
-	}
-	if it.Path != "" {
-		out = append(out, it.Path)
-	}
-	out = append(out, it.Paths...)
-	return out
-}
-
-func matchInterfacesForSAST(f model.SASTFinding, ifaces []model.InterfaceItem) ([]model.InterfaceItem, string) {
-	var sameFileMatches, dataflowMatches, guessMatches []model.InterfaceItem
-	fSlash := filepath.ToSlash(strings.ToLower(f.File))
-	for _, it := range ifaces {
-		matchedFile := false
-		for _, p := range ifacePaths(it) {
-			iFile := filepath.ToSlash(strings.ToLower(p))
-			if iFile != "" && (iFile == fSlash || strings.HasSuffix(fSlash, "/"+iFile) || strings.HasSuffix(iFile, "/"+fSlash)) {
-				matchedFile = true
-				break
-			}
-		}
-		if matchedFile {
-			sameFileMatches = append(sameFileMatches, it)
-			continue
-		}
-		if ifaceFlowsMatchSAST(f, fSlash, it) {
-			dataflowMatches = append(dataflowMatches, it)
-			continue
-		}
-		isServer := strings.Contains(strings.ToLower(it.Kind), "server") || strings.Contains(it.Direction, "수신") || strings.Contains(it.Direction, "서버")
-		hasRoutes := it.Spec != nil && it.Spec.HTTP != nil && len(it.Spec.HTTP.Routes) > 0
-		hasFrame := it.Spec != nil && it.Spec.Frame != nil
-		taintFromReq := len(f.TaintPath) > 0 && (strings.Contains(f.TaintPath[0].Code, "req.") || strings.Contains(f.TaintPath[0].Code, "request.") || strings.Contains(f.TaintPath[0].Code, "getParameter"))
-		if hasRoutes && taintFromReq && isServer {
-			dataflowMatches = append(dataflowMatches, it)
-		} else if hasFrame && (f.Language == "c" || f.Language == "cpp") {
-			// B-67: C/C++ frame interface is only `dataflow` if taintPath source comes from that interface's file; otherwise `guess`.
-			srcInIfaceFile := false
-			if len(f.TaintPath) > 0 {
-				srcCode := strings.ToLower(f.TaintPath[0].Code)
-				for _, p := range ifacePaths(it) {
-					base := strings.ToLower(filepath.Base(filepath.ToSlash(p)))
-					if base != "" && strings.Contains(srcCode, base) {
-						srcInIfaceFile = true
-						break
-					}
-				}
-			}
-			if srcInIfaceFile {
-				dataflowMatches = append(dataflowMatches, it)
-			} else {
-				guessMatches = append(guessMatches, it)
-			}
-		}
-	}
-	if len(sameFileMatches) > 0 {
-		return sameFileMatches, "same-file"
-	}
-	if len(dataflowMatches) > 0 {
-		return dataflowMatches, "dataflow"
-	}
-	if len(guessMatches) > 0 {
-		return guessMatches, "guess"
-	}
-	return nil, "none"
-}
-
-func flowLocMatchesFile(loc, fSlash string) bool {
-	if loc == "" {
+// isSecurity leaves out findings about style and length, and bugs that nothing is known about.
+func isSecurity(f model.SASTFinding, knowledge *kb.KnowledgeBase) bool {
+	switch strings.ToUpper(f.Type) {
+	case "CODE_SMELL":
 		return false
+	case "BUG":
+		return knowledge.Knows(f.CWE, f.RuleID)
 	}
-	// loc is typically "path/to/file.java:50"
-	filePart := loc
-	if idx := strings.LastIndexByte(loc, ':'); idx > 0 {
-		filePart = loc[:idx]
-	}
-	lSlash := filepath.ToSlash(strings.ToLower(filePart))
-	return lSlash != "" && (lSlash == fSlash || strings.HasSuffix(fSlash, "/"+lSlash) || strings.HasSuffix(lSlash, "/"+fSlash))
-}
-
-func ifaceFlowsMatchSAST(f model.SASTFinding, fSlash string, it model.InterfaceItem) bool {
-	for _, fl := range it.Flows {
-		if flowLocMatchesFile(fl.Loc, fSlash) {
-			return true
-		}
-		for _, v := range fl.Values {
-			for _, hop := range v.Chain {
-				if flowLocMatchesFile(hop.Loc, fSlash) {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return true
 }
 
 func containsWordToken(haystack, needle string) bool {
@@ -238,8 +155,8 @@ func resolveCWEFields(origCWE, kbCWE string) (cwe, mappedFrom string) {
 	return norm, ""
 }
 
-func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
-	env := inferSASTEnvironment(f, ifaces)
+func buildSASTScenario(knowledge *kb.KnowledgeBase, f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
+	env := inferSASTEnvironment(knowledge, f, ifaces, linkBasis == "guess")
 	reachable := (len(ifaces) > 0 && linkBasis != "guess") || len(f.TaintPath) > 0
 	score := baseSeverityScore(f.Severity)
 	if reachable {
@@ -248,15 +165,20 @@ func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []mo
 	if len(f.TaintPath) > 0 {
 		score += 1.0
 	}
+	if strings.EqualFold(f.Confidence, "LOW") {
+		score -= 1.0
+	}
 	score = applyEnvScoreAdjustment(score, env)
 
 	var uids []string
 	entryLabel := fmt.Sprintf("%s:%d", f.File, f.Line)
-	if len(ifaces) > 0 {
-		for _, it := range ifaces {
-			uids = append(uids, it.UID)
-		}
-		entryLabel = describeInterfaceEntry(ifaces[0])
+	var route *model.HTTPRoute
+	for _, it := range ifaces {
+		uids = append(uids, it.UID)
+	}
+	if len(ifaces) > 0 && linkBasis != "guess" {
+		route = routeFor(ifaces[0], f)
+		entryLabel = describeInterfaceEntry(ifaces[0], route)
 	} else if len(f.TaintPath) > 0 {
 		entryLabel = strings.TrimSpace(f.TaintPath[0].Code)
 	}
@@ -289,10 +211,10 @@ func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []mo
 	}
 
 	if entry.Category == "penetration" || entry.Category == "combined" {
-		sc.Penetration = buildPenetrationSpec(entryLabel, entry, ifaces, env, opt)
+		sc.Penetration = buildPenetrationSpec(knowledge, entryLabel, route, entry, ifaces, env, opt)
 	}
 	if entry.Category == "fuzz" || entry.Category == "combined" || hasFrameInterface(ifaces) || env.Protocol != "" && env.Protocol != "http" && env.Protocol != "https" {
-		sc.Fuzz = buildFuzzSpec(entry, ifaces, env, opt)
+		sc.Fuzz = buildFuzzSpec(knowledge, entry, ifaces, env, opt)
 		if sc.Category == "penetration" {
 			sc.Category = "combined"
 		}
@@ -300,9 +222,9 @@ func buildSASTScenario(f model.SASTFinding, entry kb.KnowledgeEntry, ifaces []mo
 	return sc
 }
 
-func buildSCAScenario(m model.VulnMatch, pickedCWE string, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
-	env := inferSCAEnvironment(m, ifaces)
-	reachable := len(ifaces) > 0 && linkBasis != "guess"
+func buildSCAScenario(knowledge *kb.KnowledgeBase, m model.VulnMatch, scope string, pickedCWE string, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, linkBasis string, opt BuildOptions) model.AttackScenario {
+	env := inferSCAEnvironment(knowledge, m, ifaces)
+	reachable := len(ifaces) > 0 || strings.EqualFold(m.Reachability, "reachable")
 	score := baseSeverityScore(m.Severity)
 	if m.CvssScore > score {
 		score = m.CvssScore
@@ -316,15 +238,21 @@ func buildSCAScenario(m model.VulnMatch, pickedCWE string, entry kb.KnowledgeEnt
 	if reachable {
 		score += 0.5
 	}
+	if scope == "dev" || scope == "test" || scope == "build" {
+		score -= 2.0
+		env.ContextNotes = append(env.ContextNotes, "Used for "+scope+" only, not part of the product")
+	}
 	score = applyEnvScoreAdjustment(score, env)
 
 	var uids []string
+	var route *model.HTTPRoute
 	entryLabel := fmt.Sprintf("component %s@%s", m.PackageName, m.PackageVersion)
 	if len(ifaces) > 0 {
 		for _, it := range ifaces {
 			uids = append(uids, it.UID)
 		}
-		entryLabel = describeInterfaceEntry(ifaces[0])
+		route = routeFor(ifaces[0], model.SASTFinding{})
+		entryLabel = describeInterfaceEntry(ifaces[0], route)
 	}
 
 	cweOut, mappedFrom := resolveCWEFields(pickedCWE, entry.CWE)
@@ -351,10 +279,10 @@ func buildSCAScenario(m model.VulnMatch, pickedCWE string, entry kb.KnowledgeEnt
 	}
 
 	if entry.Category == "penetration" || entry.Category == "combined" {
-		sc.Penetration = buildPenetrationSpec(entryLabel, entry, ifaces, env, opt)
+		sc.Penetration = buildPenetrationSpec(knowledge, entryLabel, route, entry, ifaces, env, opt)
 	}
 	if entry.Category == "fuzz" || entry.Category == "combined" || hasFrameInterface(ifaces) {
-		sc.Fuzz = buildFuzzSpec(entry, ifaces, env, opt)
+		sc.Fuzz = buildFuzzSpec(knowledge, entry, ifaces, env, opt)
 	}
 	return sc
 }
@@ -442,7 +370,7 @@ func buildTraceDesc(taintPath []model.TaintStep, targetLabel string) string {
 	return fmt.Sprintf("Taint path (%d steps) from %s to %s", len(taintPath), strings.TrimSpace(taintPath[0].Code), targetLabel)
 }
 
-func buildPenetrationSpec(entryLabel string, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *model.EnvironmentContext, opt BuildOptions) *model.PenetrationSpec {
+func buildPenetrationSpec(knowledge *kb.KnowledgeBase, entryLabel string, route *model.HTTPRoute, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *model.EnvironmentContext, opt BuildOptions) *model.PenetrationSpec {
 	var preconds []string
 	for _, c := range entry.CAPEC {
 		preconds = append(preconds, c.Preconditions...)
@@ -451,13 +379,13 @@ func buildPenetrationSpec(entryLabel string, entry kb.KnowledgeEntry, ifaces []m
 		preconds = append(preconds, "Valid authenticated session/token required before reaching endpoint")
 	}
 	for _, it := range ifaces {
-		if !it.TLS && (strings.Contains(strings.ToLower(it.Kind), "http") || strings.Contains(strings.ToLower(it.Kind), "socket") || it.Protocol != "") {
+		if it.TLS != nil && !*it.TLS {
 			preconds = append(preconds, fmt.Sprintf("Interface %s has TLS disabled", it.UID))
 		}
 	}
 	template := ""
 	if opt.IncludeDrafts {
-		template = envTailoredProbeTemplate(entryLabel, entry, ifaces, env)
+		template = envTailoredProbeTemplate(knowledge, entryLabel, route, entry, env)
 	}
 	return &model.PenetrationSpec{
 		EntryPoint:      entryLabel,
@@ -465,12 +393,12 @@ func buildPenetrationSpec(entryLabel string, entry kb.KnowledgeEntry, ifaces []m
 		ProbeVectors:    entry.ProbeVectors,
 		ExpectedOracles: entry.ExpectedOracles,
 		ProbeTemplate:   template,
-		Tools:           buildToolPlaybooks(entry, ifaces, env),
+		Tools:           buildToolPlaybooks(knowledge, entry, ifaces, env),
 	}
 }
 
-func buildFuzzSpec(entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *model.EnvironmentContext, opt BuildOptions) *model.FuzzSpec {
-	surface, mutators, seeds, oracles, harness := envTailoredFuzz(entry, ifaces, env)
+func buildFuzzSpec(knowledge *kb.KnowledgeBase, entry kb.KnowledgeEntry, ifaces []model.InterfaceItem, env *model.EnvironmentContext, opt BuildOptions) *model.FuzzSpec {
+	surface, mutators, seeds, oracles, harness := envTailoredFuzz(knowledge, entry, env)
 	proto := ""
 	if env != nil {
 		proto = env.Protocol
@@ -535,15 +463,14 @@ func buildMermaid(uids []string, entryLabel string, entry kb.KnowledgeEntry, tar
 
 func escMermaid(s string) string {
 	s = strings.ReplaceAll(s, `"`, `'`)
-	if len(s) > 64 {
-		s = s[:61] + "..."
+	if r := []rune(s); len(r) > 64 {
+		s = string(r[:61]) + "..."
 	}
 	return s
 }
 
-func describeInterfaceEntry(it model.InterfaceItem) string {
-	if it.Spec != nil && it.Spec.HTTP != nil && len(it.Spec.HTTP.Routes) > 0 {
-		r := it.Spec.HTTP.Routes[0]
+func describeInterfaceEntry(it model.InterfaceItem, r *model.HTTPRoute) string {
+	if r != nil {
 		return strings.TrimSpace(strings.ToUpper(r.Method) + " " + r.Path)
 	}
 	if it.Spec != nil && it.Spec.Frame != nil {

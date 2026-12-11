@@ -1,0 +1,124 @@
+{
+  "format": "auscultix-attack/1",
+  "environments": [
+    {
+      "name": "android",
+      "contains": ["android"],
+      "runtime": "android",
+      "framework": "android-sdk",
+      "note": "Android IPC/WebView/SQLite component boundary"
+    },
+    {
+      "name": "android-api",
+      "languages": ["java", "kotlin"],
+      "contains": ["getintent", "getstringextra", "webview", "rawquery(", "@javascriptinterface"],
+      "runtime": "android",
+      "framework": "android-sdk",
+      "note": "Android IPC/WebView/SQLite component boundary"
+    },
+    {
+      "name": "native",
+      "languages": ["c", "cpp"],
+      "runtime": "native",
+      "note": "Native C/C++ memory/process boundary"
+    },
+    {
+      "name": "nestjs",
+      "languages": ["javascript", "typescript"],
+      "contains": ["@query(", "@param(", "@body(", "nestjs"],
+      "runtime": "web-backend",
+      "framework": "nestjs"
+    },
+    {
+      "name": "koa",
+      "languages": ["javascript", "typescript"],
+      "contains": ["ctx.query", "ctx.request", "ctx.params", "'koa'", "\"koa\""],
+      "runtime": "web-backend",
+      "framework": "koa"
+    },
+    {
+      "name": "express",
+      "languages": ["javascript", "typescript"],
+      "contains": ["req.query", "req.body", "req.params", "req.cookies", "req.headers", "res.send", "res.render", "'express'", "\"express\"", "express("],
+      "runtime": "web-backend",
+      "framework": "express"
+    },
+    {
+      "name": "browser",
+      "languages": ["javascript", "typescript"],
+      "contains": [
+        "location.hash",
+        "location.search",
+        "location.href",
+        "innerhtml",
+        "outerhtml",
+        "document.write",
+        "dangerouslysetinnerhtml",
+        "insertadjacenthtml",
+        "window.location",
+        "this.location"
+      ],
+      "runtime": "browser-dom",
+      "framework": "browser-dom",
+      "note": "Client-side DOM sink (browser execution context)"
+    },
+    {
+      "name": "spring",
+      "languages": ["java", "kotlin"],
+      "contains": ["@requestparam", "@requestbody", "@pathvariable", "@requestheader", "jdbctemplate", "springframework"],
+      "runtime": "web-backend",
+      "framework": "spring"
+    },
+    {
+      "name": "servlet",
+      "languages": ["java", "kotlin"],
+      "contains": ["getparameter(", "getheader(", "getquerystring(", "httpservlet"],
+      "runtime": "web-backend",
+      "framework": "servlet"
+    },
+    {
+      "name": "flask",
+      "languages": ["python"],
+      "contains": ["request.args", "request.form", "request.values", "request.json", "request.get_json", "flask"],
+      "runtime": "web-backend",
+      "framework": "flask"
+    },
+    {
+      "name": "django",
+      "languages": ["python"],
+      "contains": ["request.get[", "request.get.", "request.post", "request.meta", "django"],
+      "runtime": "web-backend",
+      "framework": "django"
+    },
+    {
+      "name": "fastapi",
+      "languages": ["python"],
+      "contains": ["fastapi"],
+      "runtime": "web-backend",
+      "framework": "fastapi"
+    },
+    {
+      "name": "gin",
+      "languages": ["go"],
+      "contains": ["gin."],
+      "runtime": "web-backend",
+      "framework": "gin"
+    },
+    {
+      "name": "php",
+      "languages": ["php"],
+      "contains": ["$_get", "$_post", "$_request", "$_cookie"],
+      "runtime": "web-backend",
+      "framework": "php-web"
+    },
+    {
+      "name": "cli",
+      "contains": ["sys.argv", "process.argv", "os.args", "argparse", "$argv"],
+      "runtime": "cli"
+    },
+    {
+      "name": "other",
+      "runtime": "web-backend"
+    }
+  ]
+}
