@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "auscultix-attack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "contract": 1,
   "executable": {
     "windows-amd64": "auscultix-attack.exe",
