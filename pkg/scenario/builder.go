@@ -384,8 +384,12 @@ func buildPenetrationSpec(knowledge *kb.KnowledgeBase, entryLabel string, route 
 		}
 	}
 	template := ""
+	var tools []model.ToolPlaybook
 	if opt.IncludeDrafts {
+		// Tool playbooks carry concrete shell commands (Methods[].Command), the one active-command
+		// surface the draft gate exists for; keep them behind -include-drafts like the probe template.
 		template = envTailoredProbeTemplate(knowledge, entryLabel, route, entry, env)
+		tools = buildToolPlaybooks(knowledge, entry, ifaces, env)
 	}
 	return &model.PenetrationSpec{
 		EntryPoint:      entryLabel,
@@ -393,7 +397,7 @@ func buildPenetrationSpec(knowledge *kb.KnowledgeBase, entryLabel string, route 
 		ProbeVectors:    entry.ProbeVectors,
 		ExpectedOracles: entry.ExpectedOracles,
 		ProbeTemplate:   template,
-		Tools:           buildToolPlaybooks(knowledge, entry, ifaces, env),
+		Tools:           tools,
 	}
 }
 

@@ -114,6 +114,21 @@ func TestBuildScenarios_SAST_SBOM_IfaceCorrelation(t *testing.T) {
 	if !gotSQLi || !gotBuf || !gotMal {
 		t.Errorf("missing expected scenarios: sqli=%v buf=%v mal=%v", gotSQLi, gotBuf, gotMal)
 	}
+
+	// Without -include-drafts, the active-command surfaces (tool playbook shell commands and the
+	// probe template) must stay empty; only the descriptive fields are produced by default.
+	plain, _ := Build(bundle, knowledge, BuildOptions{IncludeDrafts: false})
+	for _, sc := range plain {
+		if sc.Penetration == nil {
+			continue
+		}
+		if len(sc.Penetration.Tools) != 0 {
+			t.Errorf("scenario %s: tool playbooks must be gated by -include-drafts, got %d", sc.SourceID, len(sc.Penetration.Tools))
+		}
+		if sc.Penetration.ProbeTemplate != "" {
+			t.Errorf("scenario %s: probe template must be gated by -include-drafts", sc.SourceID)
+		}
+	}
 }
 
 func TestLoadPackWithSHA256(t *testing.T) {
@@ -526,7 +541,7 @@ func TestBuild_CustomRulesAndMultiMethodToolPlaybooks(t *testing.T) {
 		},
 	}
 
-	scenarios, _ := Build(bundle, knowledge)
+	scenarios, _ := Build(bundle, knowledge, BuildOptions{IncludeDrafts: true})
 	if len(scenarios) != 1 {
 		t.Fatalf("expected 1 scenario, got %d", len(scenarios))
 	}
@@ -566,7 +581,10 @@ func scenariosFor(t *testing.T, rules string, b InputBundle) []model.AttackScena
 			t.Fatal(err)
 		}
 	}
-	out, _ := Build(b, knowledge)
+	// Draft content (tool playbooks, probe templates) is gated off by default; this helper enables
+	// it so tests that exercise tool/probe generation see it. The gated-off path is covered by the
+	// IncludeDrafts:false checks in TestBuildScenarios and the B-51 ProbeTemplate test.
+	out, _ := Build(b, knowledge, BuildOptions{IncludeDrafts: true})
 	return out
 }
 
