@@ -117,6 +117,18 @@
       "runtime": "cli"
     },
     {
+      "name": "sca-managed",
+      "ecosystems": ["npm", "maven", "pypi", "composer", "gem"],
+      "runtime": "web-backend",
+      "note": "Managed-ecosystem dependency: typically reachable from a web/service backend"
+    },
+    {
+      "name": "sca-native",
+      "ecosystems": ["binary", "cpp"],
+      "runtime": "native",
+      "note": "Native library dependency: memory/process boundary"
+    },
+    {
       "name": "other",
       "runtime": "web-backend"
     }

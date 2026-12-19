@@ -784,3 +784,27 @@ func TestNoCAPECDoesNotMislabelStep(t *testing.T) {
 		t.Fatal("no deliver_probe step")
 	}
 }
+
+// TestSCARuntimeFromData: the package-type to runtime mapping comes from the environments data
+// (ecosystems field), not a hardcoded switch. An unmapped type falls back to "library".
+func TestSCARuntimeFromData(t *testing.T) {
+	knowledge, err := kb.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]string{
+		"npm":     "web-backend",
+		"maven":   "web-backend",
+		"pypi":    "web-backend",
+		"binary":  "native",
+		"cpp":     "native",
+		"cargo":   "library", // not mapped: default
+		"UNKNOWN": "library",
+	}
+	for pt, want := range cases {
+		env := inferSCAEnvironment(knowledge, model.VulnMatch{PackageType: pt}, nil)
+		if env.Runtime != want {
+			t.Errorf("%s: runtime = %q, want %q", pt, env.Runtime, want)
+		}
+	}
+}

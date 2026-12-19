@@ -43,6 +43,9 @@ func inferSASTEnvironment(knowledge *kb.KnowledgeBase, f model.SASTFinding, ifac
 	// The message of a rule names sinks of many frameworks; only a word for any language counts there, such as android.
 	message := strings.ToLower(f.Message)
 	for _, e := range knowledge.Environments {
+		if len(e.Ecosystems) > 0 {
+			continue // ecosystem entries map SCA package types to runtimes, not source findings
+		}
 		if (len(e.Languages) == 0 || slices.Contains(e.Languages, lang)) &&
 			(len(e.Contains) == 0 || slices.ContainsFunc(e.Contains, func(c string) bool {
 				return c != "" && (startsWord(blob, c) || len(e.Languages) == 0 && startsWord(message, c))
@@ -60,14 +63,18 @@ func inferSASTEnvironment(knowledge *kb.KnowledgeBase, f model.SASTFinding, ifac
 
 func inferSCAEnvironment(knowledge *kb.KnowledgeBase, m model.VulnMatch, ifaces []model.InterfaceItem) *model.EnvironmentContext {
 	env := &model.EnvironmentContext{
-		Runtime:   "library",
+		Runtime:   "library", // default when the pack maps no runtime for this package type
 		Framework: m.PackageType,
 	}
-	switch strings.ToLower(m.PackageType) {
-	case "npm", "maven", "pypi", "composer", "gem":
-		env.Runtime = "web-backend"
-	case "binary", "cpp":
-		env.Runtime = "native"
+	pkgType := strings.ToLower(m.PackageType)
+	for _, e := range knowledge.Environments {
+		if slices.ContainsFunc(e.Ecosystems, func(x string) bool { return strings.ToLower(x) == pkgType }) {
+			env.Runtime = e.Runtime
+			if e.Framework != "" {
+				env.Framework = e.Framework
+			}
+			break
+		}
 	}
 	enrichEnvFromInterfaces(knowledge, env, ifaces, false)
 	return env

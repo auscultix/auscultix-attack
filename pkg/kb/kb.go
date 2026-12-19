@@ -74,12 +74,13 @@ type When struct {
 
 // Environment tells the runtime and the framework from the code of a finding. The first that matches counts.
 type Environment struct {
-	Name      string   `json:"name"`
-	Languages []string `json:"languages,omitempty"` // empty: all
-	Contains  []string `json:"contains,omitempty"`  // one of these, in any case; empty: always
-	Runtime   string   `json:"runtime"`
-	Framework string   `json:"framework,omitempty"`
-	Note      string   `json:"note,omitempty"`
+	Name       string   `json:"name"`
+	Languages  []string `json:"languages,omitempty"`  // empty: all
+	Contains   []string `json:"contains,omitempty"`   // one of these, in any case; empty: always
+	Ecosystems []string `json:"ecosystems,omitempty"` // SCA package types this runtime covers (npm, maven, ...); SCA only
+	Runtime    string   `json:"runtime"`
+	Framework  string   `json:"framework,omitempty"`
+	Note       string   `json:"note,omitempty"`
 }
 
 type Remove struct {
