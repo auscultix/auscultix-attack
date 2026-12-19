@@ -14,7 +14,7 @@ import (
 	"auscultix-attack/pkg/scenario"
 )
 
-const version = "0.2.2"
+const version = "0.2.3"
 
 type stringSliceFlag []string
 

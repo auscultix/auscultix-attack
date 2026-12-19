@@ -294,7 +294,9 @@ func buildSCAScenario(knowledge *kb.KnowledgeBase, m model.VulnMatch, scope stri
 }
 
 func buildSteps(entryLabel, targetLabel string, entry kb.KnowledgeEntry, taintPath []model.TaintStep, env *model.EnvironmentContext) []model.ScenarioStep {
-	capecID := entry.CWE
+	// capecID stays empty when there is no CAPEC, so a CWE id is never written into the capecId slot;
+	// the displayed label falls back to the CWE, which its "CWE-" prefix marks for what it is.
+	capecID := ""
 	capecStr := entry.CWE
 	if len(entry.CAPEC) > 0 {
 		capecID = entry.CAPEC[0].ID
@@ -345,7 +347,7 @@ func buildSteps(entryLabel, targetLabel string, entry kb.KnowledgeEntry, taintPa
 			Title:       "Deliver Verification Probe (" + capecStr + ")",
 			Description: probe,
 			Target:      entryLabel,
-			Data:        map[string]any{"capecId": capecID, "target": entryLabel, "probe": probe},
+			Data:        map[string]any{"capecId": capecID, "cwe": entry.CWE, "target": entryLabel, "probe": probe},
 		},
 		{
 			Order:       4,

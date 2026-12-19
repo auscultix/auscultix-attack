@@ -758,3 +758,29 @@ func TestSCAShortPackageNameDoesNotLinkByName(t *testing.T) {
 		t.Error("3-char name 'jwt' should still link to jwt-auth by name")
 	}
 }
+
+// TestNoCAPECDoesNotMislabelStep: with no CAPEC, the deliver_probe step must not put the CWE id in
+// the capecId slot; capecId is empty and the CWE is carried in its own field.
+func TestNoCAPECDoesNotMislabelStep(t *testing.T) {
+	rules := `[{"cwe":"CWE-9999","name":"NoCapec","category":"penetration","attack":[{"techniqueId":"T1","techniqueName":"n","tactic":"Execution"}],"probeVectors":["p"],"expectedOracles":["o"]}]`
+	web := sast(model.SASTFinding{RuleID: "r", CWE: "CWE-9999", File: "a.c", Language: "c", Snippet: "strcpy", Type: "VULNERABILITY"})
+	scs := scenariosFor(t, rules, InputBundle{SAST: web})
+	if len(scs) == 0 {
+		t.Fatal("no scenario")
+	}
+	seen := false
+	for _, st := range scs[0].Steps {
+		if st.StepKey == "deliver_probe" {
+			seen = true
+			if v := st.Data["capecId"]; v != "" {
+				t.Errorf("capecId must be empty with no CAPEC, got %v", v)
+			}
+			if v := st.Data["cwe"]; v != "CWE-9999" {
+				t.Errorf("cwe should be CWE-9999, got %v", v)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("no deliver_probe step")
+	}
+}
