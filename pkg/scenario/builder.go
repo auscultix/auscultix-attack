@@ -132,6 +132,12 @@ func matchInterfacesForSCA(m model.VulnMatch, ifaces []model.InterfaceItem) ([]m
 	if pkgLow == "" {
 		return nil, "none"
 	}
+	// A one- or two-character package name ("c", "go", "db", "ws", "io") matches a word in an
+	// unrelated interface name by coincidence, inflating reachability and the score. Such short
+	// names are too weak a signal to link an interface on name alone.
+	if len(pkgLow) < 3 {
+		return nil, "none"
+	}
 	for _, it := range ifaces {
 		nameLow := strings.ToLower(it.Name + " " + it.Protocol + " " + strings.Join(it.Subtypes, " "))
 		if containsWordToken(nameLow, pkgLow) {

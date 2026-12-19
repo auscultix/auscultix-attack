@@ -729,3 +729,32 @@ func TestMermaidCutsWholeLetters(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// TestSCAShortPackageNameDoesNotLinkByName: a 1-2 char package name must not link an interface by a
+// coincidental word-token match in its name; a >=3 char name still links.
+func TestSCAShortPackageNameDoesNotLinkByName(t *testing.T) {
+	ifaces := &model.IfaceReport{Interfaces: []model.InterfaceItem{
+		{UID: "IF-GO", Kind: "http-server", Name: "go-service"},
+		{UID: "IF-JWT", Kind: "http-server", Name: "jwt-auth"},
+	}}
+	mk := func(name string) *model.ScanReport {
+		return &model.ScanReport{Matches: []model.VulnMatch{
+			{PackageID: "p-" + name, PackageName: name, PackageVersion: "1.0.0", VulnID: "CVE-" + name,
+				Severity: "HIGH", PackageType: "npm", CWE: model.FlexStringSlice{"CWE-79"}},
+		}}
+	}
+	for _, sc := range scenariosFor(t, "", InputBundle{SBOM: mk("go"), Iface: ifaces}) {
+		if sc.SourceID == "CVE-go" && (sc.LinkBasis == "name" || len(sc.InterfaceUIDs) > 0) {
+			t.Errorf("short name 'go' linked by name: basis=%s uids=%v", sc.LinkBasis, sc.InterfaceUIDs)
+		}
+	}
+	linked := false
+	for _, sc := range scenariosFor(t, "", InputBundle{SBOM: mk("jwt"), Iface: ifaces}) {
+		if sc.SourceID == "CVE-jwt" && sc.LinkBasis == "name" {
+			linked = true
+		}
+	}
+	if !linked {
+		t.Error("3-char name 'jwt' should still link to jwt-auth by name")
+	}
+}
