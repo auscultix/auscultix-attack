@@ -5,7 +5,10 @@
   "contract": 1,
   "executable": {
     "windows-amd64": "auscultix-attack.exe",
-    "linux-amd64": "auscultix-attack"
+    "linux-amd64": "auscultix-attack-linux-amd64",
+    "linux-arm64": "auscultix-attack-linux-arm64",
+    "darwin-amd64": "auscultix-attack-darwin-amd64",
+    "darwin-arm64": "auscultix-attack-darwin-arm64"
   },
   "stages": {
     "attack": {
