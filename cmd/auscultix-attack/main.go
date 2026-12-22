@@ -4,17 +4,21 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"auscultix-attack/internal/fsx"
 	"auscultix-attack/pkg/kb"
 	"auscultix-attack/pkg/model"
 	"auscultix-attack/pkg/scenario"
 )
 
-const version = "0.2.4"
+const (
+	engineName = "auscultix-attack"
+	version    = "0.2.5"
+)
 
 type stringSliceFlag []string
 
@@ -25,9 +29,15 @@ func (s *stringSliceFlag) Set(v string) error {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "version" {
-		fmt.Printf("auscultix-attack %s (contract 1)\n", version)
-		return
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run is the whole command. Exit codes: 0 ok, 1 failure (unreadable input or pack, output not written, or a
+// failed -quality-gate), 2 usage error (bad flags, no input, unknown output format).
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "version" {
+		fmt.Fprintf(stdout, "%s %s (contract 1)\n", engineName, version)
+		return 0
 	}
 
 	var (
@@ -42,75 +52,66 @@ func main() {
 		includeDrafts bool
 	)
 
-	fs := flag.NewFlagSet("auscultix-attack", flag.ContinueOnError)
+	fs := flag.NewFlagSet(engineName, flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	fs.StringVar(&sastPath, "sast", "", "path to auscultix-sast JSON report")
 	fs.StringVar(&sbomPath, "sbom", "", "path to auscultix-sbom match/scan JSON report")
 	fs.StringVar(&ifacePath, "iface", "", "path to auscultix-iface JSON report")
-	fs.StringVar(&packDir, "pack", "", "directory containing CAPEC/ATT&CK knowledge pack")
-	fs.Var(&rulesDirs, "rules", "custom JSON attack rules/profiles file or directory (repeatable)")
+	fs.StringVar(&packDir, "pack", "", "signed attack pack folder (manifest.json with sha256 of each file)")
+	fs.Var(&rulesDirs, "rules", "user attack rules/profiles: JSON file or folder (repeatable)")
 	fs.StringVar(&outSpec, "o", "json", "output format: json, table, markdown (optional =filepath)")
 	fs.BoolVar(&gate, "quality-gate", false, "exit 1 if reachable CRITICAL scenario exists")
 	fs.BoolVar(&showVer, "version", false, "print version and exit")
 	fs.BoolVar(&includeDrafts, "include-drafts", false, "include probeTemplate, harnessDraft, and fuzz seeds")
 
-	if err := fs.Parse(os.Args[1:]); err != nil {
-		os.Exit(2)
+	if err := fs.Parse(args); err != nil {
+		return 2
 	}
 	if showVer {
-		fmt.Printf("auscultix-attack %s (contract 1)\n", version)
-		return
+		fmt.Fprintf(stdout, "%s %s (contract 1)\n", engineName, version)
+		return 0
 	}
 	if sastPath == "" && sbomPath == "" && ifacePath == "" {
-		fmt.Fprintln(os.Stderr, "error: at least one of -sast, -sbom, or -iface is required")
-		os.Exit(2)
+		fmt.Fprintln(stderr, "error: at least one of -sast, -sbom, or -iface is required")
+		return 2
+	}
+	format, outPath := fsx.ParseOutSpec(outSpec)
+	switch format {
+	case "json", "table", "markdown", "md":
+	default:
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", format)
+		return 2
 	}
 
 	start := time.Now()
-	fmt.Fprintln(os.Stderr, "PROGRESS 10 지식 베이스(CWE-CAPEC-ATT&CK) 로드 중")
+	progress := func(pct int, msg string, args ...any) { fsx.ProgressTo(stderr, pct, msg, args...) }
+	progress(10, "지식 베이스(CWE-CAPEC-ATT&CK) 로드 중")
 	knowledge, err := kb.Load(packDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(2)
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
 	}
 	if len(rulesDirs) > 0 {
 		if err := knowledge.LoadCustomRules(rulesDirs); err != nil {
-			fmt.Fprintf(os.Stderr, "error: loading -rules: %v\n", err)
-			os.Exit(2)
+			fmt.Fprintf(stderr, "error: loading -rules: %v\n", err)
+			return 1
 		}
 	}
 
-	var bundle scenario.InputBundle
-	if sastPath != "" {
-		var r model.SASTReport
-		if err := readJSON(sastPath, &r); err != nil {
-			fmt.Fprintf(os.Stderr, "error: reading -sast: %v\n", err)
-			os.Exit(2)
-		}
-		bundle.SAST = &r
-	}
-	if sbomPath != "" {
-		var r model.ScanReport
-		if err := readJSON(sbomPath, &r); err != nil {
-			fmt.Fprintf(os.Stderr, "error: reading -sbom: %v\n", err)
-			os.Exit(2)
-		}
-		bundle.SBOM = &r
-	}
-	if ifacePath != "" {
-		var r model.IfaceReport
-		if err := readJSON(ifacePath, &r); err != nil {
-			fmt.Fprintf(os.Stderr, "error: reading -iface: %v\n", err)
-			os.Exit(2)
-		}
-		bundle.Iface = &r
+	bundle, err := readInputs(sastPath, sbomPath, ifacePath)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
 	}
 
-	fmt.Fprintln(os.Stderr, "PROGRESS 50 공격 표면 및 CAPEC/ATT&CK 시나리오 생성 중")
+	progress(50, "공격 표면 및 CAPEC/ATT&CK 시나리오 생성 중")
 	scenarios, summary := scenario.Build(bundle, knowledge, scenario.BuildOptions{IncludeDrafts: includeDrafts})
 
 	rep := model.Report{
-		Tool:        "auscultix-attack",
+		Tool:        engineName,
 		ToolVersion: version,
+		Engine:      engineName,
+		Version:     version,
 		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
 		DurationMs:  time.Since(start).Milliseconds(),
 		PackVersion: knowledge.PackVersion,
@@ -118,75 +119,72 @@ func main() {
 		Scenarios:   scenarios,
 	}
 
-	format, outPath := parseOutSpec(outSpec)
-	var rendered []byte
-	switch format {
-	case "json":
-		rendered, err = json.MarshalIndent(rep, "", "  ")
-		if err == nil {
-			rendered = append(rendered, '\n')
-		}
-	case "table":
-		rendered = []byte(renderTable(rep))
-	case "markdown", "md":
-		rendered = []byte(renderMarkdown(rep))
-	default:
-		fmt.Fprintf(os.Stderr, "error: unsupported output format %q\n", format)
-		os.Exit(2)
-	}
+	rendered, err := render(rep, format)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: serialize output: %v\n", err)
-		os.Exit(2)
+		fmt.Fprintf(stderr, "error: serialize output: %v\n", err)
+		return 1
 	}
 
-	fmt.Fprintf(os.Stderr, "PROGRESS 100 시나리오 생성 완료 (%d건)\n", len(scenarios))
+	progress(100, "시나리오 생성 완료 (%d건)", len(scenarios))
 	if outPath != "" {
-		if err := writeAtomic(outPath, rendered); err != nil {
-			fmt.Fprintf(os.Stderr, "error: write output: %v\n", err)
-			os.Exit(2)
+		if err := fsx.WriteFileAtomic(outPath, rendered); err != nil {
+			fmt.Fprintf(stderr, "error: write output: %v\n", err)
+			return 1
 		}
 	} else {
-		_, _ = os.Stdout.Write(rendered)
+		_, _ = stdout.Write(rendered)
 	}
 
 	if gate {
 		for _, sc := range scenarios {
 			if sc.Priority == "CRITICAL" && sc.Reachable {
-				os.Exit(1)
+				return 1
 			}
 		}
 	}
+	return 0
 }
 
-func readJSON(path string, dst any) error {
-	raw, err := os.ReadFile(path)
+// readInputs reads the reports given; an empty path is left out.
+func readInputs(sastPath, sbomPath, ifacePath string) (scenario.InputBundle, error) {
+	var bundle scenario.InputBundle
+	if sastPath != "" {
+		var r model.SASTReport
+		if err := fsx.ReadJSON(sastPath, &r); err != nil {
+			return bundle, fmt.Errorf("reading -sast: %w", err)
+		}
+		bundle.SAST = &r
+	}
+	if sbomPath != "" {
+		var r model.ScanReport
+		if err := fsx.ReadJSON(sbomPath, &r); err != nil {
+			return bundle, fmt.Errorf("reading -sbom: %w", err)
+		}
+		bundle.SBOM = &r
+	}
+	if ifacePath != "" {
+		var r model.IfaceReport
+		if err := fsx.ReadJSON(ifacePath, &r); err != nil {
+			return bundle, fmt.Errorf("reading -iface: %w", err)
+		}
+		bundle.Iface = &r
+	}
+	return bundle, nil
+}
+
+// render turns the report into the bytes of the output format (checked by run).
+func render(rep model.Report, format string) ([]byte, error) {
+	switch format {
+	case "table":
+		return []byte(renderTable(rep)), nil
+	case "markdown", "md":
+		return []byte(renderMarkdown(rep)), nil
+	}
+	b, err := json.MarshalIndent(rep, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return json.Unmarshal(raw, dst)
-}
-
-func parseOutSpec(spec string) (format, path string) {
-	if eq := strings.IndexByte(spec, '='); eq >= 0 {
-		return strings.ToLower(strings.TrimSpace(spec[:eq])), strings.TrimSpace(spec[eq+1:])
-	}
-	return strings.ToLower(strings.TrimSpace(spec)), ""
-}
-
-func writeAtomic(outPath string, data []byte) error {
-	dir := filepath.Dir(outPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-	tmp := fmt.Sprintf("%s.tmp.%d", outPath, os.Getpid())
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, outPath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return append(b, '\n'), nil
 }
 
 func renderTable(rep model.Report) string {

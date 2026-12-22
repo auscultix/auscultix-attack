@@ -370,8 +370,11 @@ type Summary struct {
 }
 
 type Report struct {
-	Tool        string           `json:"tool"`
-	ToolVersion string           `json:"toolVersion"`
+	Tool        string `json:"tool"`
+	ToolVersion string `json:"toolVersion"`
+	// Engine and Version repeat Tool and ToolVersion under the header names other Auscultix engines use.
+	Engine      string           `json:"engine,omitempty"`
+	Version     string           `json:"version,omitempty"`
 	CreatedAt   string           `json:"createdAt"`
 	DurationMs  int64            `json:"durationMs"`
 	PackVersion string           `json:"packVersion,omitempty"`

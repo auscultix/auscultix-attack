@@ -4,9 +4,7 @@ package kb
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"embed"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -17,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"auscultix-attack/internal/fsx"
 	"auscultix-attack/pkg/model"
 )
 
@@ -172,8 +171,7 @@ func Load(packDir string) (*KnowledgeBase, error) {
 		if err != nil {
 			return nil, fmt.Errorf("pack file read failed (%s): %w", rel, err)
 		}
-		sum := sha256.Sum256(data)
-		if !strings.EqualFold(hex.EncodeToString(sum[:]), man.Files[rel]) {
+		if !strings.EqualFold(fsx.SHA256Hex(data), man.Files[rel]) {
 			return nil, fmt.Errorf("pack file sha256 mismatch: %s", rel)
 		}
 		if strings.HasSuffix(strings.ToLower(rel), ".json") {
